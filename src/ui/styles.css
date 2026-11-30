@@ -1,0 +1,573 @@
+/* Ski Resort 3D — Coaching HUD Styles
+ * Mandatory visual guardrails:
+ * - System sans-serif ONLY (no monospace anywhere)
+ * - Frost-white (#f4f8fc) & Deep Navy (#0f2137 / rgba(12, 24, 42, 0.78)), NO cream/beige
+ * - Single primary accent: Ski-patrol Amber (#f59e0b)
+ * - NO italics, NO 01/02 numbering, NO pill buttons (max border-radius: 6px)
+ */
+
+:root {
+  --hud-navy: rgba(12, 24, 42, 0.8);
+  --hud-navy-strong: rgba(12, 24, 42, 0.9);
+  --hud-frost: rgba(244, 248, 252, 0.92);
+  --hud-text: #f4f8fc;
+  --hud-text-muted: rgba(226, 236, 248, 0.78);
+  --hud-border: rgba(203, 221, 242, 0.22);
+  --hud-accent: #f59e0b;
+  --hud-accent-text: #0f2137;
+  --hud-good: #38bdf8;
+  --hud-radius: 6px;
+  --hud-radius-sm: 4px;
+  --hud-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #0f2137;
+  color: var(--hud-text);
+  font-family: var(--hud-font);
+  font-style: normal;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+#resort-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  touch-action: none;
+}
+
+#hud-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  font-family: var(--hud-font);
+  font-style: normal;
+}
+
+.hud-panel {
+  pointer-events: auto;
+  background: var(--hud-navy);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(7, 15, 28, 0.34);
+}
+
+.hud-btn {
+  appearance: none;
+  border: 1px solid var(--hud-border);
+  background: rgba(20, 38, 64, 0.72);
+  color: var(--hud-text);
+  font-family: var(--hud-font);
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 6px 10px;
+  border-radius: var(--hud-radius-sm);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+
+.hud-btn:hover {
+  background: rgba(34, 58, 92, 0.9);
+  border-color: rgba(244, 248, 252, 0.42);
+}
+
+.hud-btn.is-active {
+  background: var(--hud-accent);
+  border-color: var(--hud-accent);
+  color: var(--hud-accent-text);
+}
+
+.hud-select {
+  appearance: none;
+  border: 1px solid var(--hud-border);
+  background: rgba(20, 38, 64, 0.85);
+  color: var(--hud-text);
+  font-family: var(--hud-font);
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: var(--hud-radius-sm);
+  cursor: pointer;
+}
+
+.hud-select:focus,
+.hud-btn:focus-visible {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 1px;
+}
+
+/* ─── Top-Left Bar: Spawns + Trail Badge + Slope ─── */
+.hud-top-left {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: calc(50vw - 24px);
+}
+
+.hud-spawn-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.hud-trail-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  width: fit-content;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hud-trail-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border-radius: var(--hud-radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(244, 248, 252, 0.14);
+}
+
+.hud-trail-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.hud-trail-badge.trail-green .hud-trail-dot {
+  background: #22c55e;
+}
+
+.hud-trail-badge.trail-blue .hud-trail-dot {
+  background: #38bdf8;
+}
+
+.hud-trail-badge.trail-black .hud-trail-dot {
+  background: #e2e8f0;
+  box-shadow: inset 0 0 0 2px #0f172a;
+}
+
+.hud-trail-badge.trail-offpiste .hud-trail-dot {
+  background: var(--hud-accent);
+}
+
+.hud-slope-val {
+  color: var(--hud-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── Top-Right Toolbar ─── */
+.hud-top-right {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px 8px;
+  max-width: calc(50vw - 24px);
+}
+
+.hud-fps {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hud-text-muted);
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── Bottom-Left Biomechanics & Foot-Map Panel ─── */
+.hud-bottom-left {
+  position: fixed;
+  bottom: 14px;
+  left: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 266px;
+}
+
+.hud-bio-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--hud-text);
+  border-bottom: 1px solid var(--hud-border);
+  padding-bottom: 6px;
+}
+
+.hud-bio-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--hud-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-feet-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hud-foot-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: var(--hud-frost);
+  color: #0f2137;
+  border-radius: var(--hud-radius-sm);
+  padding: 6px 6px 7px;
+}
+
+.hud-foot-title {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hud-foot-load {
+  font-variant-numeric: tabular-nums;
+  color: #0f2137;
+}
+
+.hud-foot-canvas {
+  width: 52px;
+  height: 124px;
+  display: block;
+}
+
+.hud-foot-meta {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 600;
+  color: #334e68;
+}
+
+.hud-shin-row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hud-shin-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 600;
+  color: #334e68;
+}
+
+.hud-shin-track {
+  width: 100%;
+  height: 5px;
+  background: rgba(15, 33, 55, 0.14);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.hud-shin-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--hud-accent);
+  border-radius: 2px;
+  transition: width 0.06s linear;
+}
+
+.hud-attitude-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(8, 18, 34, 0.55);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius-sm);
+  padding: 6px 8px;
+}
+
+.hud-attitude-canvas {
+  width: 116px;
+  height: 68px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.hud-attitude-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--hud-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hud-attitude-stats strong {
+  color: var(--hud-text);
+  font-weight: 700;
+}
+
+/* ─── Bottom-Center Telemetry & Technique Banner ─── */
+.hud-bottom-center {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(470px, calc(100vw - 540px));
+  min-width: 300px;
+}
+
+.hud-telemetry-card {
+  width: 100%;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hud-telemetry-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hud-speed-block {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.hud-speed-val {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--hud-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-speed-unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hud-text-muted);
+}
+
+.hud-technique-name {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--hud-accent);
+  letter-spacing: 0.02em;
+}
+
+.hud-cues-toggle {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+.hud-diagnostic {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 6px 9px;
+  border-radius: var(--hud-radius-sm);
+  border-left: 3px solid rgba(244, 248, 252, 0.35);
+  background: rgba(244, 248, 252, 0.08);
+  color: var(--hud-text);
+}
+
+.hud-diagnostic.sev-warn {
+  border-left-color: var(--hud-accent);
+  background: rgba(245, 158, 11, 0.2);
+  color: #fef3c7;
+}
+
+.hud-diagnostic.sev-good {
+  border-left-color: var(--hud-good);
+  background: rgba(56, 189, 248, 0.16);
+  color: #e0f2fe;
+}
+
+.hud-recover-btn {
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 14px;
+  font-weight: 800;
+  background: var(--hud-accent);
+  border-color: var(--hud-accent);
+  color: var(--hud-accent-text);
+}
+
+.hud-recover-btn:hover {
+  background: #fbbf24;
+  border-color: #fbbf24;
+}
+
+.hud-cues-panel {
+  width: 100%;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.hud-cue-row {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.hud-cue-label {
+  font-weight: 700;
+  color: var(--hud-accent);
+}
+
+.hud-cue-text {
+  color: var(--hud-text);
+  line-height: 1.35;
+}
+
+/* ─── Bottom Replay Bar ─── */
+.hud-replay-bar {
+  width: 100%;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--hud-navy-strong);
+  border-color: var(--hud-accent);
+}
+
+.hud-replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hud-replay-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-replay-scrubber-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hud-replay-range {
+  flex: 1;
+  accent-color: var(--hud-accent);
+  cursor: pointer;
+}
+
+.hud-replay-time {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--hud-text);
+  min-width: 78px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── Collapsible Keybind Strip ─── */
+.hud-keybind-strip {
+  position: fixed;
+  top: 56px;
+  right: 12px;
+  padding: 7px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  max-width: min(560px, calc(100vw - 24px));
+  font-size: 11px;
+  color: var(--hud-text-muted);
+}
+
+.hud-key-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.hud-keycap {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(244, 248, 252, 0.3);
+  background: rgba(244, 248, 252, 0.14);
+  color: var(--hud-text);
+  font-family: var(--hud-font);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+@media (max-width: 900px) {
+  .hud-bottom-left {
+    width: 216px;
+    padding: 8px;
+  }
+  .hud-bottom-center {
+    width: calc(100vw - 248px);
+    left: auto;
+    right: 12px;
+    transform: none;
+    min-width: 220px;
+  }
+}
