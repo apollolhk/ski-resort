@@ -12,6 +12,8 @@ export interface InputManager {
   poll(dt: number): SkierControlInput;
   getAssistMode(): AssistMode;
   setAssistMode(m: AssistMode): void;
+  getMouseControlEnabled(): boolean;
+  setMouseControlEnabled(enabled: boolean): void;
   registerProvider(provider: InputProvider): void;
   unregisterProvider(id: string): void;
   getProviders(): readonly InputProvider[];
@@ -104,6 +106,10 @@ export function createInputManager(
     getAssistMode: () => assistMode,
     setAssistMode: (m: AssistMode) => {
       assistMode = m;
+    },
+    getMouseControlEnabled: () => kbMouse.getMouseControlEnabled(),
+    setMouseControlEnabled: (enabled: boolean) => {
+      kbMouse.setMouseControlEnabled(enabled);
     },
     registerProvider,
     unregisterProvider,

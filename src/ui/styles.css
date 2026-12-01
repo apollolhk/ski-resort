@@ -188,17 +188,24 @@ body {
 }
 
 /* ─── Top-Right Toolbar ─── */
-.hud-top-right {
+.hud-top-right-stack {
   position: fixed;
   top: 12px;
   right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: calc(56vw - 24px);
+}
+
+.hud-top-right {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
   padding: 6px 8px;
-  max-width: calc(50vw - 24px);
 }
 
 .hud-fps {
@@ -521,9 +528,6 @@ body {
 
 /* ─── Collapsible Keybind Strip ─── */
 .hud-keybind-strip {
-  position: fixed;
-  top: 56px;
-  right: 12px;
   padding: 7px 10px;
   display: flex;
   flex-wrap: wrap;
@@ -570,4 +574,148 @@ body {
     transform: none;
     min-width: 220px;
   }
+}
+
+/* ─── Beginner Drill Card ─── */
+.hud-drill-select {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+.hud-drill-card {
+  width: 286px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hud-drill-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-drill-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--hud-text);
+}
+
+.hud-drill-prog {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--hud-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-drill-prompt {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--hud-text);
+  background: rgba(244, 248, 252, 0.08);
+  border-left: 3px solid var(--hud-accent);
+  padding: 6px 8px;
+  border-radius: 0 var(--hud-radius-sm) var(--hud-radius-sm) 0;
+}
+
+.hud-drill-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.hud-drill-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: var(--hud-radius-sm);
+  background: rgba(244, 248, 252, 0.1);
+  color: var(--hud-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-drill-pill.is-ok {
+  background: rgba(56, 189, 248, 0.22);
+  color: #e0f2fe;
+}
+
+.hud-drill-pill.is-warn {
+  background: rgba(245, 158, 11, 0.28);
+  color: #fef3c7;
+}
+
+.hud-drill-feedback {
+  font-size: 11px;
+  color: #bae6fd;
+  line-height: 1.4;
+}
+
+.hud-drill-actions {
+  display: flex;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+/* ─── Phase 3 Webcam Pose PiP Panel ─── */
+.hud-webcam-panel {
+  position: fixed;
+  right: 12px;
+  bottom: 14px;
+  width: 244px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hud-webcam-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-webcam-status {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--hud-text);
+}
+
+.hud-webcam-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.hud-webcam-btns .hud-btn {
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.hud-webcam-canvas {
+  width: 100%;
+  height: 140px;
+  border-radius: var(--hud-radius-sm);
+  background: rgba(8, 15, 28, 0.92);
+  border: 1px solid var(--hud-border);
+  object-fit: cover;
+  display: block;
+}
+
+.hud-webcam-msg {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #fef3c7;
+  background: rgba(245, 158, 11, 0.2);
+  border-radius: var(--hud-radius-sm);
+  padding: 5px 7px;
+}
+
+.hud-webcam-meters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  font-size: 11px;
+  color: var(--hud-text-muted);
+  font-variant-numeric: tabular-nums;
 }

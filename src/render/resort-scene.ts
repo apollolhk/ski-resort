@@ -33,6 +33,10 @@ export interface ResortScene {
   getCamera(): CameraPreset;
   setXray(on: boolean): void;
   getXray(): boolean;
+  setComGuide(on: boolean): void;
+  getComGuide(): boolean;
+  setCameraDragEnabled(enabled: boolean): void;
+  getWorldRoot(): THREE.Group;
   setQuality(q: SceneQuality): void;
   setHighlight(part: HighlightPart): void;
   clearTracks(): void;
@@ -1181,6 +1185,99 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
     return m;
   });
 
+  /* ───── 3D 雪面重心投影點（CoM Projection）與支撐面標記 ───── */
+  const worldRoot = new THREE.Group();
+  scene.add(worldRoot);
+
+  const comGuideGroup = new THREE.Group();
+  comGuideGroup.renderOrder = 18;
+  skier.add(comGuideGroup);
+
+  const COLOR_GOOD = new THREE.Color('#38bdf8');
+  const COLOR_WARN = new THREE.Color('#f59e0b');
+  const COLOR_UNWEIGHT = new THREE.Color('#ffffff');
+  const COLOR_NEUTRAL = new THREE.Color('#cbd5e1');
+
+  // 1) 前腳掌「靴舌前壓好區」半透明雪面標記帶
+  const foreZoneMat = new THREE.MeshBasicMaterial({
+    color: '#38bdf8',
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const foreZoneMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.18), foreZoneMat);
+  foreZoneMesh.rotation.x = -Math.PI / 2;
+  foreZoneMesh.position.set(0, 0.014, 0.10);
+  comGuideGroup.add(foreZoneMesh);
+
+  // 2) 雙腳支撐基準線（左腳掌 ↔ 右腳掌）
+  const bosPositions = new Float32Array(6);
+  const bosGeo = new THREE.BufferGeometry();
+  bosGeo.setAttribute('position', new THREE.BufferAttribute(bosPositions, 3));
+  const bosLine = new THREE.Line(
+    bosGeo,
+    new THREE.LineBasicMaterial({ color: '#94a3b8', transparent: true, opacity: 0.55, depthWrite: false }),
+  );
+  comGuideGroup.add(bosLine);
+
+  // 3) 鉛直雷射垂線（3D 身體重心 → 雪面投影點）
+  const plumbPositions = new Float32Array(6);
+  const plumbGeo = new THREE.BufferGeometry();
+  plumbGeo.setAttribute('position', new THREE.BufferAttribute(plumbPositions, 3));
+  const plumbMat = new THREE.LineBasicMaterial({
+    color: '#38bdf8',
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  const plumbLine = new THREE.Line(plumbGeo, plumbMat);
+  comGuideGroup.add(plumbLine);
+
+  // 4) 雪面重心投影環與中心點
+  const comRingMat = new THREE.MeshBasicMaterial({
+    color: '#38bdf8',
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const comRing = new THREE.Mesh(new THREE.RingGeometry(0.065, 0.095, 28), comRingMat);
+  comRing.rotation.x = -Math.PI / 2;
+  comGuideGroup.add(comRing);
+
+  const comDotMat = new THREE.MeshBasicMaterial({
+    color: '#ffffff',
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const comDot = new THREE.Mesh(new THREE.CircleGeometry(0.032, 20), comDotMat);
+  comDot.rotation.x = -Math.PI / 2;
+  comGuideGroup.add(comDot);
+
+  // 5) 壓力中心（CoP）小點與 CoM→CoP 貼地連線（呈現承重是否落到外側腳）
+  const copDotMat = new THREE.MeshBasicMaterial({
+    color: '#f59e0b',
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const copDot = new THREE.Mesh(new THREE.CircleGeometry(0.028, 16), copDotMat);
+  copDot.rotation.x = -Math.PI / 2;
+  comGuideGroup.add(copDot);
+
+  const copLinkPositions = new Float32Array(6);
+  const copLinkGeo = new THREE.BufferGeometry();
+  copLinkGeo.setAttribute('position', new THREE.BufferAttribute(copLinkPositions, 3));
+  const copLinkLine = new THREE.Line(
+    copLinkGeo,
+    new THREE.LineBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.72, depthWrite: false }),
+  );
+  comGuideGroup.add(copLinkLine);
+
   /* ───── 鏡頭與互動狀態 ───── */
   let curState: SkierPhysicsState | null = null;
   let curPose: BodyPose | null = null;
@@ -1188,6 +1285,8 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
   let snap = true;
   let quality: SceneQuality = 'high';
   let xrayOn = false;
+  let comGuideOn = true;
+  let cameraDragEnabled = false;
   let hlPart: HighlightPart = null;
   const overlays: WorldOverlay[] = [];
 
@@ -1205,9 +1304,10 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
   const sph = new THREE.Spherical();
   const UP = new THREE.Vector3(0, 1, 0);
 
-  canvas.style.cursor = 'grab';
+  canvas.style.cursor = 'crosshair';
   const onPointerDown = (e: PointerEvent) => {
     if (preset === 'orbit' || preset === 'pov' || e.button > 0) return;
+    if (!cameraDragEnabled) return;
     drag.active = true;
     drag.id = e.pointerId;
     drag.x = e.clientX;
@@ -1613,6 +1713,69 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
     const pc = toT(pose.pelvis, tmpV);
     bodyBlob.position.set(pc.x, 0.006, pc.z + 0.1);
 
+    // 2b) 更新 3D 雪面重心投影點（CoM Projection）與支撐面標記
+    comGuideGroup.visible = comGuideOn && !state.fallen;
+    if (comGuideGroup.visible) {
+      const comT = toT(pose.com, tmpV);
+      const copT = toT(pose.cop, tmpV2);
+      const lAnk = pose.left.skiCenter;
+      const rAnk = pose.right.skiCenter;
+
+      // 支撐面基準線（左腳掌中心 ↔ 右腳掌中心）
+      bosPositions[0] = -lAnk[0];
+      bosPositions[1] = 0.017;
+      bosPositions[2] = lAnk[2];
+      bosPositions[3] = -rAnk[0];
+      bosPositions[4] = 0.017;
+      bosPositions[5] = rAnk[2];
+      (bosGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+
+      // 鉛直雷射垂線（3D 重心 → 雪面投影點）
+      plumbPositions[0] = comT.x;
+      plumbPositions[1] = Math.max(0.05, comT.y);
+      plumbPositions[2] = comT.z;
+      plumbPositions[3] = comT.x;
+      plumbPositions[4] = 0.022;
+      plumbPositions[5] = comT.z;
+      (plumbGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+
+      // 雪面重心投影環與中心點
+      comRing.position.set(comT.x, 0.021, comT.z);
+      comDot.position.set(comT.x, 0.023, comT.z);
+
+      // 壓力中心（CoP）小點與 CoM→CoP 貼地連線
+      copDot.position.set(copT.x, 0.022, copT.z);
+      copLinkPositions[0] = comT.x;
+      copLinkPositions[1] = 0.02;
+      copLinkPositions[2] = comT.z;
+      copLinkPositions[3] = copT.x;
+      copLinkPositions[4] = 0.02;
+      copLinkPositions[5] = copT.z;
+      (copLinkGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+
+      // 依生物力學狀態決定雷射與投影點顏色
+      const isWarn =
+        state.foreAft < -0.22 ||
+        state.diagnostic.code === 'backseat' ||
+        state.diagnostic.code === 'wrong_foot' ||
+        state.diagnostic.code === 'edge_catch_risk';
+      const isUnweight = state.normalG < 0.80;
+      const isGoodFore = state.foreAft >= 0.06;
+
+      const activeCol = isWarn
+        ? COLOR_WARN
+        : isUnweight
+          ? COLOR_UNWEIGHT
+          : isGoodFore
+            ? COLOR_GOOD
+            : COLOR_NEUTRAL;
+
+      plumbMat.color.copy(activeCol);
+      comRingMat.color.copy(activeCol);
+      comRing.scale.setScalar(isUnweight ? 1.25 : isWarn ? 1.15 : 1.0);
+      foreZoneMat.opacity = isGoodFore ? 0.24 : isWarn ? 0.08 : 0.14;
+    }
+
     // 3) 太陽陰影、天空盒與遠山跟隨滑雪者
     skier.updateMatrixWorld(true);
     sun.target.position.set(state.x, state.terrain.height + 0.9, state.z);
@@ -1709,7 +1872,7 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
     drag.yaw = 0;
     drag.pitch = 0;
     drag.active = false;
-    canvas.style.cursor = next === 'pov' ? 'default' : 'grab';
+    canvas.style.cursor = next === 'pov' ? 'default' : cameraDragEnabled ? 'grab' : 'crosshair';
     figure.setHeadVisible(next !== 'pov');
     snap = true;
     updateCamera(0.016);
@@ -1728,6 +1891,30 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
 
   function getXray(): boolean {
     return xrayOn;
+  }
+
+  function setComGuide(on: boolean) {
+    comGuideOn = on;
+    comGuideGroup.visible = on;
+  }
+
+  function getComGuide(): boolean {
+    return comGuideOn;
+  }
+
+  function setCameraDragEnabled(enabled: boolean) {
+    cameraDragEnabled = enabled;
+    if (!enabled) {
+      drag.active = false;
+      drag.id = -1;
+    }
+    if (preset !== 'pov' && preset !== 'orbit') {
+      canvas.style.cursor = enabled ? 'grab' : 'crosshair';
+    }
+  }
+
+  function getWorldRoot(): THREE.Group {
+    return worldRoot;
   }
 
   function setQuality(q: SceneQuality) {
@@ -1812,6 +1999,10 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
     getCamera,
     setXray,
     getXray,
+    setComGuide,
+    getComGuide,
+    setCameraDragEnabled,
+    getWorldRoot,
     setQuality,
     setHighlight,
     clearTracks,

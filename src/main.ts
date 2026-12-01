@@ -22,6 +22,8 @@ import { cuesFromPhysics, poseFromPhysics } from './biomech/solver';
 import { createInputManager } from './input/input-manager';
 import { ReplayController, type PlaybackRate } from './replay/replay-buffer';
 import { createHud } from './ui/hud';
+import { createDrillController, type DrillId } from './drills/drill-manager';
+import { createWebcamPoseProvider } from './input/webcam-pose';
 
 const CAMERA_ORDER: readonly CameraPreset[] = [
   'chase',
@@ -44,9 +46,11 @@ function boot(): void {
 
   const terrain = createResortTerrain();
   const scene = createResortScene(canvas, terrain);
+  const drill = createDrillController(terrain, scene.getWorldRoot());
+  scene.addOverlay(drill);
   const replay = new ReplayController(10, 60);
 
-  let activeSpawn: SpawnId = 'mid_blue';
+  let activeSpawn: SpawnId = 'green_top';
   let physicsState: SkierPhysicsState = createInitialPhysicsState(terrain, activeSpawn);
   let currentInput: SkierControlInput = defaultControlInput('assisted');
   let currentPose = poseFromPhysics(physicsState);
@@ -63,7 +67,60 @@ function boot(): void {
     physicsState = createInitialPhysicsState(terrain, id);
     currentPose = poseFromPhysics(physicsState);
     scene.clearTracks();
+    if (drill.getDrillId() !== 'free') {
+      drill.resetRun();
+    }
     hud.setSpawns(terrain.spawns, activeSpawn);
+  };
+
+  const selectDrill = (id: DrillId): void => {
+    const opt = drill.setDrill(id);
+    if (id !== 'free') {
+      selectSpawn(opt.spawnId);
+    }
+  };
+
+  const resetDrill = (): void => {
+    const id = drill.getDrillId();
+    if (id === 'free') return;
+    const opt = drill.setDrill(id);
+    selectSpawn(opt.spawnId);
+  };
+
+  const toggleMouseControl = (): void => {
+    const next = !inputManager.getMouseControlEnabled();
+    inputManager.setMouseControlEnabled(next);
+    scene.setCameraDragEnabled(!next);
+  };
+
+  const toggleComGuide = (): void => {
+    scene.setComGuide(!scene.getComGuide());
+  };
+
+  let mouseBeforeWebcam = true;
+  const toggleWebcam = (): void => {
+    const tel = webcamPose.getTelemetry();
+    if (tel.status !== 'idle') {
+      webcamPose.disable();
+      inputManager.setMouseControlEnabled(mouseBeforeWebcam);
+      scene.setCameraDragEnabled(!mouseBeforeWebcam);
+      return;
+    }
+    mouseBeforeWebcam = inputManager.getMouseControlEnabled();
+    inputManager.setMouseControlEnabled(false);
+    scene.setCameraDragEnabled(false);
+    void webcamPose.enable().then((ok) => {
+      if (!ok) {
+        inputManager.setMouseControlEnabled(mouseBeforeWebcam);
+        scene.setCameraDragEnabled(!mouseBeforeWebcam);
+      }
+    });
+  };
+
+  const calibrateWebcam = (): void => {
+    if (webcamPose.active) {
+      webcamPose.startCalibration();
+    }
   };
 
   const selectCamera = (preset: CameraPreset): void => {
@@ -126,6 +183,12 @@ function boot(): void {
     onQualityChange: (q: SceneQuality) => {
       scene.setQuality(q);
     },
+    onSelectDrill: selectDrill,
+    onResetDrill: resetDrill,
+    onToggleMouseControl: toggleMouseControl,
+    onToggleComGuide: toggleComGuide,
+    onToggleWebcam: toggleWebcam,
+    onCalibrateWebcam: calibrateWebcam,
   });
 
   const inputManager = createInputManager(canvas, {
@@ -137,8 +200,16 @@ function boot(): void {
     onSelectSpawn: selectSpawn,
     onToggleAssist: toggleAssist,
     onToggleHelp: () => hud.toggleHelp(),
+    onToggleMouseControl: toggleMouseControl,
+    onToggleComGuide: toggleComGuide,
+    onCalibratePose: calibrateWebcam,
   });
 
+  const webcamPose = createWebcamPoseProvider(() => inputManager.getAssistMode());
+  webcamPose.setPreviewCanvas(hud.getWebcamCanvas());
+  inputManager.registerProvider(webcamPose);
+
+  scene.setCameraDragEnabled(!inputManager.getMouseControlEnabled());
   hud.setSpawns(terrain.spawns, activeSpawn);
 
   // Initial pose & frame sync
@@ -175,6 +246,10 @@ function boot(): void {
           xray: scene.getXray(),
           fps: Math.round(fpsSmooth),
           replay,
+          mouseControl: inputManager.getMouseControlEnabled(),
+          comGuide: scene.getComGuide(),
+          drill: drill.getSnapshot(),
+          webcam: webcamPose.getTelemetry(),
         });
       }
       return;
@@ -204,6 +279,10 @@ function boot(): void {
       xray: scene.getXray(),
       fps: Math.round(fpsSmooth),
       replay,
+      mouseControl: inputManager.getMouseControlEnabled(),
+      comGuide: scene.getComGuide(),
+      drill: drill.getSnapshot(),
+      webcam: webcamPose.getTelemetry(),
     });
   };
 
@@ -216,11 +295,21 @@ function boot(): void {
     getInput: () => currentInput,
     getCamera: () => scene.getCamera(),
     getXray: () => scene.getXray(),
+    getComGuide: () => scene.getComGuide(),
+    getMouseControl: () => inputManager.getMouseControlEnabled(),
+    getDrillSnapshot: () => drill.getSnapshot(),
+    getWebcamTelemetry: () => webcamPose.getTelemetry(),
     isReplaying: () => replay.isReplaying,
     getReplayCount: () => replay.frameCount,
     selectSpawn,
+    selectDrill,
+    resetDrill,
     selectCamera,
     toggleXray,
+    toggleComGuide,
+    toggleMouseControl,
+    toggleWebcam,
+    calibrateWebcam,
     toggleReplay,
     inputManager,
   };
