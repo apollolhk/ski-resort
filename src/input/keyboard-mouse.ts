@@ -15,6 +15,9 @@ export interface HotkeyCallbacks {
   onSelectSpawn(id: SpawnId): void;
   onToggleAssist(): void;
   onToggleHelp(): void;
+  onToggleMouseControl?(): void;
+  onToggleComGuide?(): void;
+  onCalibratePose?(): void;
 }
 
 const EDGE_RAMP_UP = 1 / 0.18;     // ~0.18s to full edge
@@ -61,6 +64,12 @@ export class KeyboardMouseProvider implements InputProvider {
   private readonly keyTarget: EventTarget;
 
   private readonly keys = new Set<string>();
+  private mouseControlEnabled = true;
+  private mouseActive = false;
+  private mouseNormX = 0; // -1 (left) .. +1 (right)
+  private mouseNormY = 0; // -1 (bottom/backseat) .. +1 (top/shin-press)
+  private mouseLeftHeld = false;
+  private mouseRightHeld = false;
   private edgeInput = 0;
   private rotaryInput = 0;
   private wedgeTargetDeg = 0;
@@ -78,6 +87,8 @@ export class KeyboardMouseProvider implements InputProvider {
   private readonly onBlur: () => void;
   private readonly onMouseMove: (e: Event) => void;
   private readonly onMouseDown: (e: Event) => void;
+  private readonly onMouseUp: (e: Event) => void;
+  private readonly onContextMenu: (e: Event) => void;
   private readonly onWheel: (e: Event) => void;
 
   constructor(
@@ -96,6 +107,12 @@ export class KeyboardMouseProvider implements InputProvider {
     this.onBlur = () => this.clearHeldKeys();
     this.onMouseMove = (ev: Event) => this.handleMouseMove(ev as MouseEvent);
     this.onMouseDown = (ev: Event) => this.handleMouseDown(ev as MouseEvent);
+    this.onMouseUp = (ev: Event) => this.handleMouseUp(ev as MouseEvent);
+    this.onContextMenu = (ev: Event) => {
+      if (this.mouseControlEnabled) {
+        ev.preventDefault?.();
+      }
+    };
     this.onWheel = (ev: Event) => this.handleWheel(ev as WheelEvent);
 
     this.keyTarget.addEventListener('keydown', this.onKeyDown);
@@ -103,7 +120,22 @@ export class KeyboardMouseProvider implements InputProvider {
     this.keyTarget.addEventListener('blur', this.onBlur);
     this.canvas.addEventListener('mousemove', this.onMouseMove);
     this.canvas.addEventListener('mousedown', this.onMouseDown);
+    this.keyTarget.addEventListener('mouseup', this.onMouseUp);
+    this.canvas.addEventListener('contextmenu', this.onContextMenu);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
+  }
+
+  getMouseControlEnabled(): boolean {
+    return this.mouseControlEnabled;
+  }
+
+  setMouseControlEnabled(enabled: boolean): void {
+    this.mouseControlEnabled = enabled;
+    if (!enabled) {
+      this.mouseLeftHeld = false;
+      this.mouseRightHeld = false;
+      this.mouseActive = false;
+    }
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -159,6 +191,15 @@ export class KeyboardMouseProvider implements InputProvider {
       case 'KeyH':
         this.callbacks.onToggleHelp();
         return;
+      case 'KeyG':
+        this.callbacks.onToggleMouseControl?.();
+        return;
+      case 'KeyL':
+        this.callbacks.onToggleComGuide?.();
+        return;
+      case 'KeyK':
+        this.callbacks.onCalibratePose?.();
+        return;
       case 'KeyF':
         this.pendingPolePlant = true;
         return;
@@ -183,40 +224,70 @@ export class KeyboardMouseProvider implements InputProvider {
     }
   }
 
+  private triggerUnweightPulse(): void {
+    this.unweightTimer = UNWEIGHT_DURATION;
+    this.flexInput = -0.9;
+
+    const turning =
+      Math.abs(this.edgeInput) > 0.15 ||
+      this.keys.has('KeyA') ||
+      this.keys.has('KeyD') ||
+      this.keys.has('ArrowLeft') ||
+      this.keys.has('ArrowRight');
+    if (this.getAssistMode() === 'assisted' && turning) {
+      this.pendingPolePlant = true;
+    }
+  }
+
   private handleKeyUp(e: KeyboardEvent): void {
     const code = e.code;
     const wasHeld = this.keys.delete(code);
 
     if (code === 'Space' && wasHeld) {
-      // Trigger 0.32s up-unweighting pulse on Space release
-      this.unweightTimer = UNWEIGHT_DURATION;
-      this.flexInput = -0.9;
-
-      // In assisted mode, automatically trigger a subtle pole plant when turning
-      const turning =
-        Math.abs(this.edgeInput) > 0.15 ||
-        this.keys.has('KeyA') ||
-        this.keys.has('KeyD') ||
-        this.keys.has('ArrowLeft') ||
-        this.keys.has('ArrowRight');
-      if (this.getAssistMode() === 'assisted' && turning) {
-        this.pendingPolePlant = true;
-      }
+      this.triggerUnweightPulse();
     }
   }
 
   private handleMouseMove(e: MouseEvent): void {
-    if (this.getAssistMode() !== 'pro') return;
     const rect = this.canvas.getBoundingClientRect?.();
     if (!rect || rect.width <= 0) return;
     const relX = (e.clientX - rect.left) / rect.width;
-    this.weightBiasTarget = clamp((relX - 0.5) * 2, -1, 1);
+
+    if (this.getAssistMode() === 'pro') {
+      this.weightBiasTarget = clamp((relX - 0.5) * 2, -1, 1);
+      return;
+    }
+
+    if (this.mouseControlEnabled && rect.height > 0) {
+      const relY = (e.clientY - rect.top) / rect.height;
+      this.mouseActive = true;
+      this.mouseNormX = clamp((relX - 0.5) * 2, -1, 1);
+      // Top of screen = +1 (shin pressed forward), bottom = -1 (backseat)
+      this.mouseNormY = clamp((0.5 - relY) * 2, -1, 1);
+    }
   }
 
   private handleMouseDown(e: MouseEvent): void {
     if (e.button === 1) {
       e.preventDefault?.();
       this.weightBiasTarget = 0;
+      return;
+    }
+    if (!this.mouseControlEnabled) return;
+    if (e.button === 0) {
+      this.mouseLeftHeld = true;
+    } else if (e.button === 2) {
+      e.preventDefault?.();
+      this.mouseRightHeld = true;
+    }
+  }
+
+  private handleMouseUp(e: MouseEvent): void {
+    if (e.button === 0 && this.mouseLeftHeld) {
+      this.mouseLeftHeld = false;
+      this.triggerUnweightPulse();
+    } else if (e.button === 2 && this.mouseRightHeld) {
+      this.mouseRightHeld = false;
     }
   }
 
@@ -228,10 +299,17 @@ export class KeyboardMouseProvider implements InputProvider {
 
   private clearHeldKeys(): void {
     this.keys.clear();
+    this.mouseLeftHeld = false;
+    this.mouseRightHeld = false;
   }
 
   reset(): void {
     this.keys.clear();
+    this.mouseActive = false;
+    this.mouseNormX = 0;
+    this.mouseNormY = 0;
+    this.mouseLeftHeld = false;
+    this.mouseRightHeld = false;
     this.edgeInput = 0;
     this.rotaryInput = 0;
     this.wedgeTargetDeg = 0;
@@ -258,8 +336,19 @@ export class KeyboardMouseProvider implements InputProvider {
     const spaceHeld = this.keys.has('Space');
     const hockeyBrakeHeld = this.keys.has('KeyB') || (shiftHeld && sHeld);
 
-    // 1. Edge input (A/D or Left/Right)
+    // Helper for smooth deadzone mapping
+    const applyDeadzone = (v: number, dz: number): number => {
+      if (Math.abs(v) <= dz) return 0;
+      return (Math.sign(v) * (Math.abs(v) - dz)) / (1 - dz);
+    };
+
+    const useMouse = this.mouseControlEnabled && this.mouseActive;
+
+    // 1. Edge input (A/D or Left/Right; falls back to mouse X when mouse control enabled)
     let edgeTarget = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
+    if (edgeTarget === 0 && useMouse) {
+      edgeTarget = clamp(applyDeadzone(this.mouseNormX, 0.06) * 1.15, -1, 1);
+    }
 
     // 2. Rotary / Pivot input (Q/E or Shift + A/D)
     let rotaryTarget = (eHeld ? 1 : 0) - (qHeld ? 1 : 0);
@@ -299,13 +388,15 @@ export class KeyboardMouseProvider implements InputProvider {
       safeDt
     );
 
-    // 4. Snowplow Wedge (V held -> 36°, release -> baseWedgeDeg)
-    const desiredWedge = vHeld ? MAX_WEDGE_DEG : this.baseWedgeDeg;
+    // 4. Snowplow Wedge (V held or Right Mouse held -> 36°, release -> baseWedgeDeg)
+    const wedgeHeld = vHeld || (this.mouseControlEnabled && this.mouseRightHeld);
+    const desiredWedge = wedgeHeld ? MAX_WEDGE_DEG : this.baseWedgeDeg;
     const wedgeRate = desiredWedge >= this.wedgeTargetDeg ? WEDGE_OPEN_RATE : WEDGE_CLOSE_RATE;
     this.wedgeTargetDeg = approach(this.wedgeTargetDeg, desiredWedge, wedgeRate, safeDt);
 
-    // 5. Flex / Extend Unweighting (Space crouch -> release 0.32s up-unweighting pulse)
-    if (spaceHeld) {
+    // 5. Flex / Extend Unweighting (Space or Left Mouse crouch -> release 0.32s up-unweighting pulse)
+    const crouchHeld = spaceHeld || (this.mouseControlEnabled && this.mouseLeftHeld);
+    if (crouchHeld) {
       this.unweightTimer = 0;
       this.flexInput = approach(this.flexInput, 0.85, FLEX_RAMP_UP, safeDt);
     } else if (this.unweightTimer > 0) {
@@ -315,8 +406,11 @@ export class KeyboardMouseProvider implements InputProvider {
       this.flexInput = approach(this.flexInput, 0, FLEX_RAMP_DOWN, safeDt);
     }
 
-    // 6. Fore-Aft Balance (W/S or Up/Down; ignore S when used for Shift+S hockey brake)
-    const foreTarget = (wHeld ? 0.75 : 0) - (sHeld && !shiftHeld ? 0.75 : 0);
+    // 6. Fore-Aft Balance (W/S or Up/Down; or Mouse Y in mouse control mode)
+    let foreTarget = (wHeld ? 0.75 : 0) - (sHeld && !shiftHeld ? 0.75 : 0);
+    if (foreTarget === 0 && useMouse) {
+      foreTarget = clamp(applyDeadzone(this.mouseNormY, 0.08) * 0.9, -0.85, 0.85);
+    }
     this.foreAftInput = approach(
       this.foreAftInput,
       foreTarget,
@@ -360,6 +454,8 @@ export class KeyboardMouseProvider implements InputProvider {
     this.keyTarget.removeEventListener('blur', this.onBlur);
     this.canvas.removeEventListener('mousemove', this.onMouseMove);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
+    this.keyTarget.removeEventListener('mouseup', this.onMouseUp);
+    this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.keys.clear();
   }

@@ -15,6 +15,8 @@ import {
 } from '../core/types';
 import { drawFootMap, topZone, ZONE_LABEL } from '../render/foot-map';
 import type { PlaybackRate, ReplayController } from '../replay/replay-buffer';
+import { DRILL_OPTIONS, type DrillId, type DrillSnapshot } from '../drills/drill-manager';
+import type { PoseTelemetry } from '../input/webcam-pose';
 
 export interface HudCallbacks {
   onResort(id:'classic'|'naeba'):Promise<void>;
@@ -30,6 +32,12 @@ export interface HudCallbacks {
   onReplaySeek(u: number): void;
   onReplayStep(delta: number): void;
   onQualityChange(q: 'high' | 'low'): void;
+  onSelectDrill?(id: DrillId): void;
+  onResetDrill?(): void;
+  onToggleMouseControl?(): void;
+  onToggleComGuide?(): void;
+  onToggleWebcam?(): void;
+  onCalibrateWebcam?(): void;
 }
 
 export interface GameHud {
@@ -38,12 +46,22 @@ export interface GameHud {
     pose: BodyPose,
     input: SkierControlInput,
     cues: ControlCue[],
-    meta: { camera: CameraPreset; xray: boolean; fps: number; replay: ReplayController }
+    meta: {
+      camera: CameraPreset;
+      xray: boolean;
+      fps: number;
+      replay: ReplayController;
+      mouseControl?: boolean;
+      comGuide?: boolean;
+      drill?: DrillSnapshot;
+      webcam?: PoseTelemetry;
+    }
   ): void;
   setTerrain(terrain:TerrainQuery):void;
   setDrill(mode:Drill):void;
   setDrillFrame(frame:number):void;
   setSpawns(spawns: readonly SpawnPoint[], activeId: SpawnId): void;
+  getWebcamCanvas(): HTMLCanvasElement;
   toggleHelp(): void;
   dispose(): void;
 }
@@ -216,30 +234,33 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
     });
     return btn;
   });
-  const drill = document.createElement('select');
-  drill.className = 'hud-select';
+  const demoSelect = document.createElement('select');
+  demoSelect.className = 'hud-select';
   const demo = document.createElement('div');
   demo.className = 'hud-panel drill-progress';
   demo.hidden = true;
   const countdown = document.createElement('progress');
   countdown.max = 480;
   demo.append('示範中 · 操作即可接手',countdown);
-  drill.setAttribute('aria-label','Ski Lab 動作示範');
+  demoSelect.setAttribute('aria-label','Ski Lab 動作示範');
   for (const [id,label] of Object.entries(drills))
-    drill.add(new Option(id === 'free' ? '自由滑行' : '示範 · '+label,id));
-  on(drill,'change',() => {
-    callbacks.onDrill(drill.value as Drill);
-    drill.blur();
+    demoSelect.add(new Option(id === 'free' ? '自由滑行' : '示範 · '+label,id));
+  on(demoSelect,'change',() => {
+    callbacks.onDrill(demoSelect.value as Drill);
+    demoSelect.blur();
   });
   const winter = document.createElement('button');
   winter.className = 'hud-btn';
   winter.textContent = '苗場 360';
   on(winter, 'click', () => location.assign('./'));
-  resortBar.append(winter, ...switches, drill, notice);
+  resortBar.append(winter, ...switches, demoSelect, notice);
   topLeft.append(resortBar,spawnBar,trailStatus,demo);
   root.append(map.panel);
   const setTerrain = (terrain:TerrainQuery) => {
     map.setTerrain(terrain);
+    // Beginner gates follow the classic green trail.
+    drillSelect.disabled = terrain.resortId === 'naeba';
+    drillSelect.title = drillSelect.disabled ? '初學練習情境請切換到經典雪場' : '';
     switches.forEach((btn,i) => {
       const active = i === (terrain.resortId==='naeba'?1:0);
       btn.classList.toggle('is-active',active);
@@ -247,9 +268,95 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
     });
   };
 
+  // Beginner Drill Card (shown when a training scenario is active)
+  const drillCard = document.createElement('div');
+  drillCard.className = 'hud-panel hud-drill-card is-hidden';
+
+  const drillHeader = document.createElement('div');
+  drillHeader.className = 'hud-drill-header';
+  const drillTitleEl = document.createElement('span');
+  drillTitleEl.className = 'hud-drill-title';
+  const drillProgEl = document.createElement('span');
+  drillProgEl.className = 'hud-drill-prog';
+  drillHeader.append(drillTitleEl, drillProgEl);
+
+  const drillPromptEl = document.createElement('div');
+  drillPromptEl.className = 'hud-drill-prompt';
+
+  const drillMetricsRow = document.createElement('div');
+  drillMetricsRow.className = 'hud-drill-metrics';
+  const mForeEl = document.createElement('span');
+  mForeEl.className = 'hud-drill-pill';
+  const mLoadEl = document.createElement('span');
+  mLoadEl.className = 'hud-drill-pill';
+  const mSkillEl = document.createElement('span');
+  mSkillEl.className = 'hud-drill-pill';
+  drillMetricsRow.append(mForeEl, mLoadEl, mSkillEl);
+
+  const drillFeedbackEl = document.createElement('div');
+  drillFeedbackEl.className = 'hud-drill-feedback is-hidden';
+
+  const drillActionsRow = document.createElement('div');
+  drillActionsRow.className = 'hud-drill-actions is-hidden';
+  const drillRetryBtn = document.createElement('button');
+  drillRetryBtn.type = 'button';
+  drillRetryBtn.className = 'hud-btn';
+  drillRetryBtn.textContent = '再滑一趟';
+  on(drillRetryBtn, 'click', () => callbacks.onResetDrill?.());
+
+  const drillNextBtn = document.createElement('button');
+  drillNextBtn.type = 'button';
+  drillNextBtn.className = 'hud-btn is-active';
+  drillNextBtn.textContent = '下一情境';
+  let currentDrillId: DrillId = 'free';
+  on(drillNextBtn, 'click', () => {
+    const idx = DRILL_OPTIONS.findIndex((d) => d.id === currentDrillId);
+    const next = DRILL_OPTIONS[(idx + 1) % DRILL_OPTIONS.length];
+    callbacks.onSelectDrill?.(next.id === 'free' ? 'shin_press' : next.id);
+  });
+  drillActionsRow.append(drillRetryBtn, drillNextBtn);
+
+  drillCard.append(drillHeader, drillPromptEl, drillMetricsRow, drillFeedbackEl, drillActionsRow);
+  topLeft.append(drillCard);
+
   // ─── 2. Top-Right Toolbar ───
   const topRight = document.createElement('div');
   topRight.className = 'hud-panel hud-top-right';
+
+  const drillSelect = document.createElement('select');
+  drillSelect.className = 'hud-select hud-drill-select';
+  drillSelect.setAttribute('aria-label', '初學練習情境');
+  for (const opt of DRILL_OPTIONS) {
+    const o = document.createElement('option');
+    o.value = opt.id;
+    o.textContent = opt.shortLabel;
+    drillSelect.appendChild(o);
+  }
+  on(drillSelect, 'change', () => {
+    callbacks.onSelectDrill?.(drillSelect.value as DrillId);
+    drillSelect.blur();
+  });
+
+  const webcamBtn = document.createElement('button');
+  webcamBtn.type = 'button';
+  webcamBtn.className = 'hud-btn';
+  webcamBtn.textContent = '體感鏡頭';
+  webcamBtn.title = '開啟筆電前鏡頭姿勢體感控制（Phase 3）';
+  on(webcamBtn, 'click', () => callbacks.onToggleWebcam?.());
+
+  const mouseBtn = document.createElement('button');
+  mouseBtn.type = 'button';
+  mouseBtn.className = 'hud-btn is-active';
+  mouseBtn.textContent = '滑鼠操控';
+  mouseBtn.title = '切換滑鼠單手操控或鍵盤操控 (G)';
+  on(mouseBtn, 'click', () => callbacks.onToggleMouseControl?.());
+
+  const comBtn = document.createElement('button');
+  comBtn.type = 'button';
+  comBtn.className = 'hud-btn is-active';
+  comBtn.textContent = '重心投影';
+  comBtn.title = '顯示或隱藏雪面重心投影點 (L)';
+  on(comBtn, 'click', () => callbacks.onToggleComGuide?.());
 
   const assistBtn = document.createElement('button');
   assistBtn.type = 'button';
@@ -303,11 +410,43 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
   fpsEl.className = 'hud-fps';
   fpsEl.textContent = '60 FPS';
 
-  topRight.append(assistBtn, cameraSelect, xrayBtn, replayBtn, qualityBtn, helpBtn, fpsEl);
+  topRight.append(
+    drillSelect,
+    webcamBtn,
+    mouseBtn,
+    comBtn,
+    assistBtn,
+    cameraSelect,
+    xrayBtn,
+    replayBtn,
+    qualityBtn,
+    helpBtn,
+    fpsEl
+  );
 
   // ─── 3. Collapsible Compact Keybind Strip ───
   const keybindStrip = document.createElement('div');
   keybindStrip.className = 'hud-panel hud-keybind-strip';
+  const webcamHints: readonly [string, string][] = [
+    ['身體左右移', '轉向立刃'],
+    ['前壓 / 後躲', '靴舌前壓 / 後座'],
+    ['下蹲→站起', '引伸卸重換刃'],
+    ['張開雙腳/手', '犁式八字（收回平行）'],
+    ['K', '重新校準站姿'],
+    ['X', 'X光'],
+    ['Tab', '重播'],
+  ];
+  const mouseHints: readonly [string, string][] = [
+    ['滑鼠左右', '轉向立刃'],
+    ['滑鼠上下', '上壓靴舌 / 下後座'],
+    ['左鍵壓→放', '下蹲 / 站起卸重'],
+    ['按住右鍵', '犁式八字（放開收平行）'],
+    ['滾輪', '基礎八字'],
+    ['G', '切鍵盤'],
+    ['L', '重心投影'],
+    ['X', 'X光'],
+    ['Tab', '重播'],
+  ];
   const keyHints: readonly [string, string][] = [
     ['A / D', '立刃'],
     ['Q / E', '推板'],
@@ -317,21 +456,31 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
     ['W / S', '前後重心'],
     ['F', '點杖'],
     ['Shift+S', '急煞'],
+    ['G', '切滑鼠'],
+    ['L', '重心投影'],
     ['C', '鏡頭'],
     ['X', 'X光'],
     ['Tab', '重播'],
   ];
-  for (const [key, desc] of keyHints) {
-    const item = document.createElement('span');
-    item.className = 'hud-key-item';
-    const cap = document.createElement('span');
-    cap.className = 'hud-keycap';
-    cap.textContent = key;
-    const label = document.createElement('span');
-    label.textContent = desc;
-    item.append(cap, label);
-    keybindStrip.appendChild(item);
-  }
+  let renderedStripMode: 'webcam' | 'mouse' | 'keyboard' | null = null;
+  const renderKeybindStrip = (mode: 'webcam' | 'mouse' | 'keyboard') => {
+    if (renderedStripMode === mode) return;
+    renderedStripMode = mode;
+    keybindStrip.innerHTML = '';
+    const list = mode === 'webcam' ? webcamHints : mode === 'mouse' ? mouseHints : keyHints;
+    for (const [key, desc] of list) {
+      const item = document.createElement('span');
+      item.className = 'hud-key-item';
+      const cap = document.createElement('span');
+      cap.className = 'hud-keycap';
+      cap.textContent = key;
+      const label = document.createElement('span');
+      label.textContent = desc;
+      item.append(cap, label);
+      keybindStrip.appendChild(item);
+    }
+  };
+  renderKeybindStrip('mouse');
 
   const toggleHelp = () => {
     helpVisible = !helpVisible;
@@ -558,7 +707,56 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
   telemetryCard.append(telemetryTop, diagnosticEl, recoverBtn);
   bottomCenter.append(replayBar, cuesPanel, telemetryCard);
 
-  root.append(topLeft, topRight, keybindStrip, bottomLeft, bottomCenter);
+  // ─── 6. Bottom-Right Webcam Pose PiP Panel (Phase 3) ───
+  const webcamPanel = document.createElement('div');
+  webcamPanel.className = 'hud-panel hud-webcam-panel is-hidden';
+
+  const webcamHeader = document.createElement('div');
+  webcamHeader.className = 'hud-webcam-header';
+  const webcamStatusEl = document.createElement('span');
+  webcamStatusEl.className = 'hud-webcam-status';
+  webcamStatusEl.textContent = '體感鏡頭待機';
+  const webcamHeaderBtns = document.createElement('div');
+  webcamHeaderBtns.className = 'hud-webcam-btns';
+
+  const webcamCalBtn = document.createElement('button');
+  webcamCalBtn.type = 'button';
+  webcamCalBtn.className = 'hud-btn';
+  webcamCalBtn.textContent = '重校 (K)';
+  on(webcamCalBtn, 'click', () => callbacks.onCalibrateWebcam?.());
+
+  const webcamCloseBtn = document.createElement('button');
+  webcamCloseBtn.type = 'button';
+  webcamCloseBtn.className = 'hud-btn';
+  webcamCloseBtn.textContent = '關閉';
+  on(webcamCloseBtn, 'click', () => callbacks.onToggleWebcam?.());
+
+  webcamHeaderBtns.append(webcamCalBtn, webcamCloseBtn);
+  webcamHeader.append(webcamStatusEl, webcamHeaderBtns);
+
+  const webcamCanvas = document.createElement('canvas');
+  webcamCanvas.className = 'hud-webcam-canvas';
+  webcamCanvas.width = 224;
+  webcamCanvas.height = 140;
+
+  const webcamMsgEl = document.createElement('div');
+  webcamMsgEl.className = 'hud-webcam-msg is-hidden';
+
+  const webcamMetersEl = document.createElement('div');
+  webcamMetersEl.className = 'hud-webcam-meters';
+  const wmEdge = document.createElement('span');
+  const wmFore = document.createElement('span');
+  const wmFlex = document.createElement('span');
+  const wmWedge = document.createElement('span');
+  webcamMetersEl.append(wmEdge, wmFore, wmFlex, wmWedge);
+
+  webcamPanel.append(webcamHeader, webcamCanvas, webcamMsgEl, webcamMetersEl);
+
+  const topRightStack = document.createElement('div');
+  topRightStack.className = 'hud-top-right-stack';
+  topRightStack.append(topRight, keybindStrip);
+
+  root.append(topLeft, topRightStack, bottomLeft, bottomCenter, webcamPanel);
 
   // Spawn buttons management
   const spawnButtons = new Map<SpawnId, HTMLButtonElement>();
@@ -595,7 +793,16 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
     pose: BodyPose,
     input: SkierControlInput,
     cues: ControlCue[],
-    meta: { camera: CameraPreset; xray: boolean; fps: number; replay: ReplayController }
+    meta: {
+      camera: CameraPreset;
+      xray: boolean;
+      fps: number;
+      replay: ReplayController;
+      mouseControl?: boolean;
+      comGuide?: boolean;
+      drill?: DrillSnapshot;
+      webcam?: PoseTelemetry;
+    }
   ): void => {
     frameTick++;
 
@@ -604,11 +811,56 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
     trailBadge.className = `hud-trail-badge trail-${trail}`;
     trailText.textContent = state.terrain.route ?? TRAIL_LABEL[trail];
     map.update(state);
-    drill.disabled = meta.replay.isReplaying;
-    demo.hidden = drill.value === 'free' || meta.replay.isReplaying;
+    demoSelect.disabled = meta.replay.isReplaying;
+    demo.hidden = demoSelect.value === 'free' || meta.replay.isReplaying;
     slopeVal.textContent = `坡度 ${Math.round(state.terrain.slopeDeg)}°`;
 
     // Top-right states
+    const wc = meta.webcam;
+    const wcOn = Boolean(wc && wc.status !== 'idle');
+    webcamBtn.classList.toggle('is-active', wcOn);
+    webcamBtn.textContent =
+      wc?.status === 'loading'
+        ? '載入模型…'
+        : wc?.status === 'calibrating'
+          ? '校準中…'
+          : wc?.status === 'active'
+            ? '體感 ON'
+            : '體感鏡頭';
+
+    const isMouse = meta.mouseControl ?? true;
+    const isCom = meta.comGuide ?? true;
+    mouseBtn.textContent = isMouse ? '滑鼠操控' : '鍵盤操控';
+    mouseBtn.classList.toggle('is-active', isMouse);
+    comBtn.classList.toggle('is-active', isCom);
+    renderKeybindStrip(wc?.status === 'active' || wc?.status === 'calibrating' ? 'webcam' : isMouse ? 'mouse' : 'keyboard');
+
+    // Bottom-right webcam PiP panel
+    if (wc) {
+      webcamPanel.classList.toggle('is-hidden', wc.status === 'idle');
+      if (wc.status === 'loading') {
+        webcamStatusEl.textContent = '載入 MediaPipe 姿勢模型…';
+        webcamMsgEl.classList.remove('is-hidden');
+        webcamMsgEl.textContent = '首次開啟需下載約 5MB 模型，請允許瀏覽器使用攝影機。';
+      } else if (wc.status === 'calibrating') {
+        const pct = Math.round(wc.calibrateProgress * 100);
+        webcamStatusEl.textContent = `站姿校準中 ${pct}%`;
+        webcamMsgEl.classList.remove('is-hidden');
+        webcamMsgEl.textContent = '請自然站直面對鏡頭 1.5 秒，雙腳與肩同寬…';
+      } else if (wc.status === 'error') {
+        webcamStatusEl.textContent = '體感鏡頭無法使用';
+        webcamMsgEl.classList.remove('is-hidden');
+        webcamMsgEl.textContent = wc.errorMessage || '攝影機啟動失敗';
+      } else if (wc.status === 'active') {
+        webcamStatusEl.textContent = wc.fullBody ? '全身追蹤 ON' : '上半身追蹤 ON';
+        webcamMsgEl.classList.add('is-hidden');
+        wmEdge.textContent = `左右 ${wc.edge >= 0 ? '+' : ''}${Math.round(wc.edge * 100)}%`;
+        wmFore.textContent = `前後 ${wc.foreAft >= 0 ? '前壓' : '後座'} ${Math.round(Math.abs(wc.foreAft) * 100)}%`;
+        wmFlex.textContent = wc.flex < -0.2 ? '引伸卸重' : `屈膝 ${Math.round(Math.max(0, wc.flex) * 100)}%`;
+        wmWedge.textContent = `八字 ${Math.round(wc.wedgeDeg)}°`;
+      }
+    }
+
     assistBtn.textContent = input.assistMode === 'pro' ? 'Pro 全手動' : '教練輔助';
     assistBtn.classList.toggle('is-active', input.assistMode === 'pro');
     if (cameraSelect.value !== meta.camera) {
@@ -617,6 +869,40 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
     xrayBtn.classList.toggle('is-active', meta.xray);
     replayBtn.classList.toggle('is-active', meta.replay.isReplaying);
     fpsEl.textContent = `${Math.round(meta.fps)} FPS`;
+
+    // Drill card update
+    const drill = meta.drill;
+    if (drill) {
+      currentDrillId = drill.id;
+      if (drillSelect.value !== drill.id) {
+        drillSelect.value = drill.id;
+      }
+      drillCard.classList.toggle('is-hidden', !drill.active);
+      if (drill.active) {
+        drillTitleEl.textContent = drill.name;
+        drillProgEl.textContent = drill.completed
+          ? `完成・評級 ${drill.grade} (${drill.score}分)`
+          : `第 ${drill.gateIndex} / ${drill.totalGates} 門`;
+        drillPromptEl.textContent = drill.completed ? drill.summaryText : drill.stepPrompt;
+
+        mForeEl.textContent = drill.metrics.foreAftOk ? '靴舌前壓 OK' : '注意後座';
+        mForeEl.className = `hud-drill-pill ${drill.metrics.foreAftOk ? 'is-ok' : 'is-warn'}`;
+
+        mLoadEl.textContent = `外腳 ${drill.metrics.outsideLoadPct}%`;
+        mLoadEl.className = `hud-drill-pill ${drill.metrics.outsideLoadOk ? 'is-ok' : ''}`;
+
+        mSkillEl.textContent = drill.metrics.skillDone
+          ? `${drill.metrics.skillLabel} 達標`
+          : drill.metrics.skillLabel;
+        mSkillEl.className = `hud-drill-pill ${drill.metrics.skillDone ? 'is-ok' : ''}`;
+
+        const hasFb = Boolean(drill.lastGateFeedback);
+        drillFeedbackEl.classList.toggle('is-hidden', !hasFb);
+        if (hasFb) drillFeedbackEl.textContent = drill.lastGateFeedback;
+
+        drillActionsRow.classList.toggle('is-hidden', !drill.completed);
+      }
+    }
 
     // Bottom-center telemetry & diagnostic
     speedVal.textContent = `${Math.round(state.speedMs * 3.6)}`;
@@ -713,10 +999,11 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
     setTerrain,
     setDrillFrame(frame) { countdown.value = Math.max(0,frame); },
     setDrill(mode) {
-      drill.value = mode;
+      demoSelect.value = mode;
       demo.hidden = mode === 'free';
       countdown.value = 0;
     },
+    getWebcamCanvas: () => webcamCanvas,
     toggleHelp,
     dispose,
   };
