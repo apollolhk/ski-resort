@@ -432,7 +432,7 @@ function buildTerrainMesh(
   detail: THREE.Texture,
   trails: THREE.Texture,
   sunView: { value: THREE.Vector3 },
-): THREE.Group {
+) {
   const group = new THREE.Group();
 
   const snowMat = new THREE.MeshStandardMaterial({
@@ -532,13 +532,12 @@ function buildTerrainMesh(
         );
   };
 
-  // 主雪場高解析網格：x ∈ [-210, 210] (160 段), z ∈ [-60, 1280] (420 段)
-  const NX = 160;
-  const NZ = 420;
-  const minX = -210;
-  const maxX = 210;
-  const minZ = -60;
-  const maxZ = 1280;
+  const bounds = terrain.bounds;
+  const minX = bounds.minX - 30, maxX = bounds.maxX + 30;
+  const classic = terrain.resortId === 'classic';
+  const minZ = bounds.minZ - (classic ? 20 : 30), maxZ = bounds.maxZ + (classic ? 40 : 30);
+  const NX = classic ? 160 : Math.min(320, Math.ceil((maxX-minX)/3));
+  const NZ = classic ? 420 : Math.min(520, Math.ceil((maxZ-minZ)/3));
   const vertCount = (NX + 1) * (NZ + 1);
   const pos = new Float32Array(vertCount * 3);
   const nor = new Float32Array(vertCount * 3);
@@ -622,7 +621,20 @@ function buildTerrainMesh(
   addSkirt(minX, minZ, maxX, minZ, 0, -900, 24);
   addSkirt(minX, maxZ, maxX, maxZ, 0, 1100, 24);
 
-  return group;
+  // Pin visible contact points to the same triangles sent to WebGL. Physics
+  // and orientation still use the continuous DEM and its analytic gradient.
+  function surfaceY(x: number, z: number, height: number) {
+    if (!terrain.polylines) return height;
+    const u = (x-minX)*NX/(maxX-minX), v = (z-minZ)*NZ/(maxZ-minZ);
+    const i = Math.floor(u), j = Math.floor(v);
+    if (i < 0 || j < 0 || i >= NX || j >= NZ) return height;
+    const a = 3*(j*(NX+1)+i)+1, c = a+3*(NX+1);
+    const fu = u-i, fv = v-j;
+    return fu+fv <= 1
+      ? pos[a]*(1-fu-fv)+pos[a+3]*fu+pos[c]*fv
+      : pos[c+3]*(fu+fv-1)+pos[c]*(1-fu)+pos[a+3]*(1-fv);
+  }
+  return {group, surfaceY};
 }
 
 /* ───────────────────────── 4. 後製管線（SSAO + DOF + Vignette） ───────────────────────── */
@@ -930,12 +942,16 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
   // 天空與環境光
   const sky = makeSky(detail, false);
   scene.add(sky);
+  let environment: THREE.WebGLRenderTarget;
   {
     const pm = new THREE.PMREMGenerator(renderer);
     const es = new THREE.Scene();
     const s2 = makeSky(detail, true);
     es.add(s2);
-    scene.environment = pm.fromScene(es, 0, 1, 1000).texture;
+    environment = pm.fromScene(es, 0, 1, 1000);
+    scene.environment = environment.texture;
+    s2.geometry.dispose();
+    (s2.material as THREE.Material).dispose();
     scene.environmentIntensity = 0.85;
     pm.dispose();
   }
@@ -964,7 +980,7 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
 
   // 3D 雪場地形與 Props（針葉林、纜車、木屋、出發台、標竿、防撞網）
   const terrainMesh = buildTerrainMesh(terrain, detail, oldTrails, sunView);
-  scene.add(terrainMesh);
+  scene.add(terrainMesh.group);
 
   const props = createResortProps(terrain);
   scene.add(props.group);
@@ -974,7 +990,7 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
   skier.name = 'skier';
   scene.add(skier);
 
-  const figure = createFigure();
+  const figure = createFigure(terrain.resortId === 'naeba');
   skier.add(figure.object);
 
   const skis = { left: createSki('left'), right: createSki('right') };
@@ -1325,6 +1341,13 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
     let targetFov = 42;
     switch (preset) {
       case 'chase':
+        if (terrain.polylines) {
+          const pace = THREE.MathUtils.smoothstep(curState.speedMs, 2, 24);
+          local(0.46, 1.81 + pace * 0.32, -4.85 - pace * 1.1, desiredPos);
+          local(0, 0.45, 1.65 + pace * 1.2, desiredLook);
+          targetFov = 43 + pace * 9;
+          break;
+        }
         local(0.6, 1.9, -4.8, desiredPos);
         local(0.05, 1.05, 2.6, desiredLook);
         targetFov = 44;
@@ -1583,7 +1606,7 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
     xAxis.crossVectors(yAxis, zAxis).normalize();
     basisMat.makeBasis(xAxis, yAxis, zAxis);
 
-    skier.position.set(state.x, state.terrain.height, state.z);
+    skier.position.set(state.x, terrainMesh.surfaceY(state.x, state.z, state.terrain.height), state.z);
     skier.quaternion.setFromRotationMatrix(basisMat);
 
     // 2) 更新人物、雙板、雪靴與接觸陰影
@@ -1630,7 +1653,7 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
         const ts = terrain.sample(ecWorld.x, ecWorld.z);
         const lift = 0.016;
         const wx = ecWorld.x + ts.normal[0] * lift;
-        const wy = ts.height + ts.normal[1] * lift;
+        const wy = terrainMesh.surfaceY(ecWorld.x, ecWorld.z, ts.height) + ts.normal[1] * lift;
         const wz = ecWorld.z + ts.normal[2] * lift;
 
         const sk = Math.min(1, Math.abs(Math.sin(skiState.skidDeg * RAD)));
@@ -1757,6 +1780,7 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
   }
 
   function clearTracks() {
+    snap = true;
     tracks.left.clear();
     tracks.right.clear();
   }
@@ -1795,11 +1819,26 @@ export function createResortScene(canvas: HTMLCanvasElement, terrain: TerrainQue
     oldTrails.dispose();
     blob.dispose();
     ringMap.dispose();
+    puffs.mat.uniforms.uTex.value.dispose();
+    environment.dispose();
+    sun.shadow.dispose();
+    scene.remove(props.group);
+    for (const root of [scene, post.scene, post.aoScene]) {
+      root.traverse(obj => {
+        const mesh = obj as THREE.Mesh;
+        mesh.geometry?.dispose();
+        if (!mesh.material) return;
+        for (const mat of [mesh.material].flat()) {
+          for (const value of Object.values(mat)) {
+            if (value instanceof THREE.Texture) value.dispose();
+          }
+          mat.dispose();
+        }
+      });
+    }
+    // Three initializes empty 3D textures when reusing this canvas.
+    renderer.resetState();
     renderer.dispose();
-    scene.traverse((obj) => {
-      const m = obj as THREE.Mesh;
-      if (m.geometry) m.geometry.dispose();
-    });
   }
 
   figure.setHeadVisible(true);

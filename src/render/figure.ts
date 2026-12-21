@@ -216,7 +216,7 @@ function pantsGarment(){
 /* 外套：s（沿脊椎，骨盆 0、頸 .5）→ v。u：0＝本人左側縫、.25＝前中、.5＝右側縫、.75＝後中 */
 const TOR_BOT=-.15,TOR_TOP=.57;
 const torV=(s:number)=>(TOR_TOP-s)/(TOR_TOP-TOR_BOT);
-function jacketGarment(){
+function jacketGarment(C:typeof palette){
  const G=new Garment(1536,1024,C.jacket,23);
  // 分割片：上身深色肩片、中段略亮的側片
  G.poly([[0,0],[1,0],[1,torV(.33)],[.84,torV(.30)],[.75,torV(.27)],[.66,torV(.30)],[.5,torV(.33)],[.34,torV(.26)],[.25,torV(.22)],[.16,torV(.26)],[0,torV(.33)]],C.yoke);
@@ -236,13 +236,24 @@ function jacketGarment(){
  G.seam([[0,torV(-.138)],[1,torV(-.138)]],{stitch:false});
  // 背部：中線、後肩橫向分割
  G.seam([[.75,torV(.27)],[.75,1]]);G.seam([[.6,torV(.45)],[.75,torV(.48)],[.9,torV(.45)]]);
+ if(C.yoke==='#192d46'){
+  // Heat-bonded side panels, seam tape and a small embroidered ridge.
+  for(const side of [-1,1]){
+   const patch=(s:number,h:number)=>[.75+side*s,torV(h)]
+   G.poly([patch(.12,.30),patch(.15,.33),patch(.143,-.135),patch(.098,-.135),patch(.108,.038)],'#ce431b')
+   G.seam([patch(.12,.30),patch(.108,.038),patch(.098,-.135)],{color:'rgba(62,32,16,.58)',w:4.2})
+   G.poly([patch(.046,.28),patch(.128,.31),patch(.126,.299),patch(.046,.269)],'#bac5ce')
+  }
+  G.poly([[.712,torV(.127)],[.736,torV(.158)],[.747,torV(.146)],[.766,torV(.169)],[.793,torV(.127)],[.765,torV(.152)],[.746,torV(.131)],[.736,torV(.143)]],'#ecddd8')
+  G.poly(rect(.674,torV(-.084),.709,torV(-.105)),C.yoke)
+ }
  return G;
 }
 
 /* 袖子：s（沿手臂，肩 0、肘 .29）→ v。u：0＝外側、.25＝肘尖、.5＝內側、.75＝肘窩 */
 const ARM_TOP=-.11,CUFF_S=.487;
 const armV=(s:number)=>(s-ARM_TOP)/(CUFF_S+.02-ARM_TOP);
-function sleeveGarment(){
+function sleeveGarment(C:typeof palette){
  const G=new Garment(768,1024,C.jacket,31);
  G.poly([[0,0],[1,0],[1,armV(.10)],[.75,armV(.13)],[.5,armV(.10)],[.25,armV(.16)],[0,armV(.10)]],C.yoke);
  G.seam([[0,armV(.10)],[.25,armV(.16)],[.5,armV(.10)],[.75,armV(.13)],[1,armV(.10)]]);
@@ -439,10 +450,12 @@ function gloveGeo(lat:number){
  return merge(parts);
 }
 
-export function createFigure():Figure{
+const palette = C;
+export function createFigure(naeba=false):Figure{
+ const colors = naeba ? {...palette,jacket:'#ec5326',jacketLight:'#ff772b',yoke:'#192d46'} : palette;
  const root=new THREE.Group();root.name='figure';
  const cloth=(t:{map:THREE.Texture;bump:THREE.Texture},rough:number,bump:number,sheen=.35)=>new THREE.MeshPhysicalMaterial({map:t.map,bumpMap:t.bump,bumpScale:bump,roughness:rough,metalness:0,sheen,sheenRoughness:.6,sheenColor:new THREE.Color(0x8b9bb0),envMapIntensity:.85});
- const pantsMat=cloth(pantsGarment().textures(),.82,.85),jacketMat=cloth(jacketGarment().textures(),.68,1.3,.25),sleeveMat=cloth(sleeveGarment().textures(),.68,1.3,.25);
+ const pantsMat=cloth(pantsGarment().textures(),.82,.85),jacketMat=cloth(jacketGarment(colors).textures(),.68,1.3,.25),sleeveMat=cloth(sleeveGarment(colors).textures(),.68,1.3,.25);
  const glass=xrayShellMaterial(),glassThin=xrayShellMaterial(0x0b1a2e,0xa8d8ff,.46,.92);
  const swaps:{m:THREE.Mesh;off:THREE.Material;on:THREE.Material|null}[]=[];
  const reg=<T extends THREE.Mesh>(m:T,on:THREE.Material|null=glassThin)=>{swaps.push({m,off:m.material as THREE.Material,on});return m;};
@@ -504,6 +517,13 @@ export function createFigure():Figure{
   tW.ridge(j(.5),-.14,j(.8),.0,.02,.006);tW.ridge(j(2.4),-.14,j(2.1),.0,.02,.006);tW.ridge(j(4.0),-.145,j(4.3),.02,.024,.0065);tW.ridge(j(5.4),-.145,j(5.0),.02,.024,.0065);
   tW.ridge(j(.1),.37,j(.9),.28,.018,.0055);tW.ridge(j(3.0),.37,j(2.3),.28,.018,.0055);tW.ridge(j(3.4),.38,j(4.0),.29,.02,.0055);tW.ridge(j(6.1),.38,j(5.5),.29,.02,.0055);
   tW.bump(.82,-.02,.34,.065,.006);tW.bump(2.32,-.02,.34,.065,.006); // 手暖袋
+  if(naeba){
+    tW.ridge(3.8,-.04,5.23,.012,.017,.0067)
+    tW.ridge(4.5,-.084,5.68,-.041,.02,.0095)
+    tW.ridge(3.72,.253,4.37,.112,.017,.0068)
+    tW.ridge(5.2,.118,5.8,.255,.014,.0084)
+    tW.ridge(3.72,.051,4.53,.085,.023,-.005)
+  }
   // 隨前傾：腹前橫褶、背後張力
   for(const [s,a] of [[-.06,.011],[-.015,.0135],[.035,.0125],[.09,.0095],[.145,.006]] as [number,number][])tB.ridge(j(.35),s+.008,j(2.8),s-.008,.0145,a);
   tB.ridge(j(3.6),.06,j(5.8),.09,.02,.004);
@@ -526,6 +546,29 @@ export function createFigure():Figure{
  },{uv:(i,k)=>[k/CK*.5+.5,1-i/10*.1]});
  const fabricHead=new THREE.MeshPhysicalMaterial({color:0x2a3340,roughness:.7,sheen:.4,sheenRoughness:.6,sheenColor:new THREE.Color(0x8b9bb0),side:THREE.DoubleSide});
  const collar=reg(new THREE.Mesh(collarGeo,fabricHead));collar.castShadow=collar.receiveShadow=true;collarGroup.add(collar);
+ // The loose hood is anchored at the back of the collar and rides with
+ // the spine. Its rolled binding, gathered crown and lining are separate.
+ if(naeba){
+  const pt=(u:number,v:number)=>{
+   const c=Math.sqrt(Math.max(.001,1-u*u)),t=v*Math.PI
+   const wave=Math.sin(15*u+v*4.65)*.0033+Math.sin(21*u-v*10)*.0017
+   const x=u*(.128+.022*v+.017*Math.sin(t))
+   const y=.035-.256*v*c-.096*v*(1-c)-.021*u*u-.027*Math.sin(t)*c+wave
+   const z=-(.034+.076*c+.041*v*c+.048*Math.sin(t)*c+.035*v-.007*u*u+wave*1.9)
+   return [x,y,z]
+  }
+  const hoodMat=fabricHead.clone();hoodMat.color.set(0x1d3047)
+  const shell=reg(new THREE.Mesh(gridGeo(24,56,(i,k)=>pt(k/28-1,i/24)),hoodMat))
+  shell.castShadow=shell.receiveShadow=true;collarGroup.add(shell)
+  const hemMat=new THREE.MeshStandardMaterial({color:0x344358,roughness:.78})
+  const welt=(points:number[][],width:number)=>{
+   const o=reg(new THREE.Mesh(tubeG(points,width,32,6),hemMat))
+   o.castShadow=o.receiveShadow=true;collarGroup.add(o)
+  }
+  welt(Array.from({length:29},(_,k)=>pt(k/14-1,1)),.0053)
+  welt(Array.from({length:29},(_,k)=>pt(k/14-1,.08)),.0047)
+  for(let s of [-1,1])welt(Array.from({length:12},(_,k)=>pt(s*(.46-.139*k/11),k/11)),.0017)
+ }
  const zipPull=new THREE.Mesh(new THREE.BoxGeometry(.008,.024,.002),new THREE.MeshStandardMaterial({color:0x8d939a,metalness:.9,roughness:.35}));zipPull.position.set(.0,-.02,.09);collarGroup.add(zipPull);
  const knit=(()=>{const c=canvasOf(128,128),g=c.getContext('2d')!;g.fillStyle='#808080';g.fillRect(0,0,128,128);g.strokeStyle='#a8a8a8';g.lineWidth=2;for(let i=0;i<32;i++){g.beginPath();g.moveTo(i*4,0);g.lineTo(i*4,128);g.stroke();}const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(5,3);return t;})();
  const gaiterMat=new THREE.MeshStandardMaterial({color:0x323a44,roughness:.92,bumpMap:knit,bumpScale:.9});

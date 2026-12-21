@@ -10,6 +10,8 @@ import type {
   SkierPhysicsState,
   SpawnId,
 } from './core/types';
+import { balanceAtGate, labInput, type Drill } from './input/lab-drills';
+import { loadNaebaTerrain } from './world/naeba-terrain';
 import { createResortTerrain } from './world/terrain';
 import { createResortScene, type SceneQuality } from './render/resort-scene';
 import {
@@ -35,15 +37,28 @@ const CAMERA_ORDER: readonly CameraPreset[] = [
 
 const FIXED_DT = 1 / 60;
 
-function boot(): void {
+async function boot(): Promise<void> {
   const canvas = document.getElementById('resort-canvas') as HTMLCanvasElement | null;
   const hudRoot = document.getElementById('hud-root') as HTMLElement | null;
   if (!canvas || !hudRoot) {
     throw new Error('Missing #resort-canvas or #hud-root in index.html');
   }
 
-  const terrain = createResortTerrain();
-  const scene = createResortScene(canvas, terrain);
+  const url = new URL(location.href);
+  let terrain = createResortTerrain();
+  if (url.searchParams.get('resort') === 'naeba') {
+    try {
+      terrain = await loadNaebaTerrain();
+    } catch {
+      window.alert('苗場地形載入失敗，已切回經典雪場。');
+      url.searchParams.delete('resort');
+      history.replaceState(null, '', url);
+    }
+  }
+  let drill: Drill = 'free';
+  let drillFrame = 0;
+  let quality: SceneQuality = 'high';
+  let scene = createResortScene(canvas, terrain);
   const replay = new ReplayController(10, 60);
 
   let activeSpawn: SpawnId = 'mid_blue';
@@ -54,6 +69,10 @@ function boot(): void {
 
   const selectSpawn = (id: SpawnId): void => {
     activeSpawn = id;
+    drill = 'free';
+    drillFrame = 0;
+    hud.setDrill(drill);
+    currentInput = defaultControlInput(inputManager.getAssistMode());
     if (replay.isReplaying) {
       replay.exitReplay();
       activeReplaySnap = null;
@@ -101,6 +120,32 @@ function boot(): void {
   };
 
   const hud = createHud(hudRoot, {
+    async onResort(id) {
+      if (id === terrain.resortId) return;
+      const next = id === 'naeba' ? await loadNaebaTerrain() : createResortTerrain();
+      const camera = scene.getCamera(), xray = scene.getXray();
+      scene.dispose();
+      terrain = next;
+      scene = createResortScene(canvas, terrain);
+      scene.setCamera(camera);
+      scene.setXray(xray);
+      scene.setQuality(quality);
+      hud.setTerrain(terrain);
+      selectSpawn('mid_blue');
+      url.searchParams.set('resort',id);
+      history.replaceState(null, '', url);
+      accumulator = 0;
+      lastNow = performance.now();
+    },
+    onDrill(mode) {
+      if (mode !== 'free') selectSpawn(activeSpawn);
+      if (mode === 'sidestep') {
+        physicsState = {...physicsState, headingDeg:90, travelDeg:90};
+      }
+      drillFrame = ['sidestep','stance','glide'].includes(mode) ? 0 : -90;
+      drill = mode;
+      hud.setDrill(mode);
+    },
     onSelectSpawn: selectSpawn,
     onSelectCamera: selectCamera,
     onToggleXray: toggleXray,
@@ -124,6 +169,7 @@ function boot(): void {
       activeReplaySnap = replay.stepFrames(delta);
     },
     onQualityChange: (q: SceneQuality) => {
+      quality = q;
       scene.setQuality(q);
     },
   });
@@ -140,6 +186,8 @@ function boot(): void {
   });
 
   hud.setSpawns(terrain.spawns, activeSpawn);
+
+  hud.setTerrain(terrain);
 
   // Initial pose & frame sync
   scene.resize();
@@ -183,7 +231,20 @@ function boot(): void {
     accumulator = Math.min(accumulator + rawDt, FIXED_DT * 4);
     while (accumulator >= FIXED_DT) {
       currentInput = inputManager.poll(FIXED_DT);
-      physicsState = stepPhysics(physicsState, currentInput, terrain, FIXED_DT);
+      if (drill !== 'free') {
+        const manual = Object.entries(currentInput).some(([key,value]) =>
+          key !== 'assistMode' && (value === true || Math.abs(Number(value)) > 0.02));
+        if (manual || physicsState.fallen || drillFrame >= 480) {
+          drill = 'free';
+          hud.setDrill(drill);
+        } else {
+          if (drillFrame >= 0) currentInput = labInput(currentInput, drill, drillFrame);
+          hud.setDrillFrame(++drillFrame);
+        }
+      }
+      physicsState = drill === 'stance'
+        ? balanceAtGate(physicsState, currentInput, FIXED_DT)
+        : stepPhysics(physicsState, currentInput, terrain, FIXED_DT);
       currentPose = poseFromPhysics(physicsState);
       replay.record({
         time: physicsState.time,
@@ -212,6 +273,8 @@ function boot(): void {
   // Read-only telemetry hook for automated E2E verification & future Phase 3 debugging
   (window as unknown as Record<string, unknown>).__skiResort = {
     getState: () => physicsState,
+    getResort: () => terrain.resortId,
+    getDrill: () => drill,
     getPose: () => currentPose,
     getInput: () => currentInput,
     getCamera: () => scene.getCamera(),

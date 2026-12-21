@@ -38,7 +38,7 @@ export function classifyTechniqueAndDiagnostic(
   state: Omit<SkierPhysicsState, 'technique' | 'diagnostic'>,
   input: SkierControlInput,
 ): { technique: DualSkiTechnique; diagnostic: CoachDiagnostic } {
-  const absHeading = Math.abs(wrapDeg(state.headingDeg));
+  const absHeading = Math.abs(wrapDeg(state.headingDeg - Math.atan2(-state.terrain.fallLine[0],state.terrain.fallLine[2])*180/Math.PI));
   const absSkid = Math.abs(state.skidDeg);
   const absYawRate = Math.abs(state.yawRateDeg);
   const effEdge = effectiveEdgeDeg(state);
@@ -49,7 +49,7 @@ export function classifyTechniqueAndDiagnostic(
 
   const isSidestep =
     !state.fallen &&
-    state.speedMs < 1.5 &&
+    state.speedMs < 1.5 && !input.polePlantTrigger && state.terrain.slopeDeg>1 &&
     Math.abs(absHeading - 90) < 28 &&
     effEdge >= 8 &&
     (input.flexInput < -0.2 || (input.foreAftInput > 0.3 && state.speedMs < 1.2));

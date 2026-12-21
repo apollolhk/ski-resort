@@ -77,6 +77,7 @@ export interface SpawnPoint {
 }
 
 export interface TerrainSample {
+  route?: string;
   /** 世界海拔高度 Y（公尺） */
   height: number;
   /** 單位法線向量 [nx, ny, nz]（ny > 0） */
@@ -93,7 +94,21 @@ export interface TerrainSample {
   boundaryMargin: number;
 }
 
+export type MapPoint = { x: number; z: number };
+export interface TrailLine {
+  code: string;
+  name: string;
+  trail: Exclude<TrailId, 'offpiste'>;
+  halfWidthM: number;
+  groomedFactor?: number;
+  points: readonly MapPoint[];
+}
 export interface TerrainQuery {
+  readonly resortId?: 'classic' | 'naeba';
+  readonly resortName?: string;
+  readonly baseElevationM?: number;
+  readonly polylines?: readonly TrailLine[];
+  readonly lifts?: readonly {code:string; name:string; base:MapPoint; top:MapPoint}[];
   sample(x: number, z: number): TerrainSample;
   readonly spawns: readonly SpawnPoint[];
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };

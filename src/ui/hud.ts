@@ -1,4 +1,7 @@
 import './styles.css';
+import { drills, type Drill } from '../input/lab-drills';
+import { createTrailMap } from './trail-map';
+import type { TerrainQuery } from '../core/types';
 import {
   TECHNIQUE_LABELS,
   type BodyPose,
@@ -14,6 +17,8 @@ import { drawFootMap, topZone, ZONE_LABEL } from '../render/foot-map';
 import type { PlaybackRate, ReplayController } from '../replay/replay-buffer';
 
 export interface HudCallbacks {
+  onResort(id:'classic'|'naeba'):Promise<void>;
+  onDrill(mode:Drill):void;
   onSelectSpawn(id: SpawnId): void;
   onSelectCamera(preset: CameraPreset): void;
   onToggleXray(): void;
@@ -35,6 +40,9 @@ export interface GameHud {
     cues: ControlCue[],
     meta: { camera: CameraPreset; xray: boolean; fps: number; replay: ReplayController }
   ): void;
+  setTerrain(terrain:TerrainQuery):void;
+  setDrill(mode:Drill):void;
+  setDrillFrame(frame:number):void;
   setSpawns(spawns: readonly SpawnPoint[], activeId: SpawnId): void;
   toggleHelp(): void;
   dispose(): void;
@@ -157,7 +165,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
 
   let quality: 'high' | 'low' = 'high';
   let cuesExpanded = false;
-  let helpVisible = true;
+  let helpVisible = window.innerWidth >= 1100;
   let frameTick = 0;
 
   root.innerHTML = '';
@@ -185,7 +193,59 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
   slopeVal.textContent = '坡度 0°';
 
   trailStatus.append(trailBadge, slopeVal);
-  topLeft.append(spawnBar, trailStatus);
+  const resortBar = document.createElement('div');
+  resortBar.className = 'hud-panel hud-spawn-bar';
+  const map = createTrailMap();
+  const notice = document.createElement('span');
+  notice.setAttribute('role','status');
+  const switches = (['classic','naeba'] as const).map(id => {
+    const btn = document.createElement('button');
+    btn.className = 'hud-btn';
+    btn.textContent = id === 'classic' ? '經典雪場' : '苗場王子';
+    on(btn,'click',async () => {
+      switches.forEach(b => b.disabled = true);
+      notice.textContent = '載入中…';
+      try {
+        await callbacks.onResort(id);
+        notice.textContent = '';
+      } catch {
+        notice.textContent = '載入失敗，請重試';
+      } finally {
+        switches.forEach(b => b.disabled = false);
+      }
+    });
+    return btn;
+  });
+  const drill = document.createElement('select');
+  drill.className = 'hud-select';
+  const demo = document.createElement('div');
+  demo.className = 'hud-panel drill-progress';
+  demo.hidden = true;
+  const countdown = document.createElement('progress');
+  countdown.max = 480;
+  demo.append('示範中 · 操作即可接手',countdown);
+  drill.setAttribute('aria-label','Ski Lab 動作示範');
+  for (const [id,label] of Object.entries(drills))
+    drill.add(new Option(id === 'free' ? '自由滑行' : '示範 · '+label,id));
+  on(drill,'change',() => {
+    callbacks.onDrill(drill.value as Drill);
+    drill.blur();
+  });
+  const winter = document.createElement('button');
+  winter.className = 'hud-btn';
+  winter.textContent = '苗場 360';
+  on(winter, 'click', () => location.assign('./'));
+  resortBar.append(winter, ...switches, drill, notice);
+  topLeft.append(resortBar,spawnBar,trailStatus,demo);
+  root.append(map.panel);
+  const setTerrain = (terrain:TerrainQuery) => {
+    map.setTerrain(terrain);
+    switches.forEach((btn,i) => {
+      const active = i === (terrain.resortId==='naeba'?1:0);
+      btn.classList.toggle('is-active',active);
+      btn.setAttribute('aria-pressed',String(active));
+    });
+  };
 
   // ─── 2. Top-Right Toolbar ───
   const topRight = document.createElement('div');
@@ -278,6 +338,8 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
     keybindStrip.classList.toggle('is-hidden', !helpVisible);
     helpBtn.classList.toggle('is-active', helpVisible);
   };
+  keybindStrip.classList.toggle('is-hidden', !helpVisible);
+  helpBtn.classList.toggle('is-active', helpVisible);
   on(helpBtn, 'click', toggleHelp);
 
   // ─── 4. Bottom-Left Biomechanics & Foot-Map Panel ───
@@ -540,7 +602,10 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
     // Top-left trail & slope
     const trail = state.terrain.trail;
     trailBadge.className = `hud-trail-badge trail-${trail}`;
-    trailText.textContent = TRAIL_LABEL[trail];
+    trailText.textContent = state.terrain.route ?? TRAIL_LABEL[trail];
+    map.update(state);
+    drill.disabled = meta.replay.isReplaying;
+    demo.hidden = drill.value === 'free' || meta.replay.isReplaying;
     slopeVal.textContent = `坡度 ${Math.round(state.terrain.slopeDeg)}°`;
 
     // Top-right states
@@ -645,6 +710,13 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): GameHud {
   return {
     update,
     setSpawns,
+    setTerrain,
+    setDrillFrame(frame) { countdown.value = Math.max(0,frame); },
+    setDrill(mode) {
+      drill.value = mode;
+      demo.hidden = mode === 'free';
+      countdown.value = 0;
+    },
     toggleHelp,
     dispose,
   };

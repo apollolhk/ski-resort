@@ -1,4 +1,10 @@
-# Ski Resort 3D — 雙板滑雪互動模擬遊戲（Phase 1）
+# Ski Resort 3D｜苗場 360 與 Ski Lab
+
+[苗場 360](http://127.0.0.1:5174/) 是預設雪場，提供 24 條雪道、12 條纜車、王子飯店、天候與日夜變化。按「開始滑行」從 H1 自動出發，按 A 或 D 接手，B 煞停，G 恢復帶滑。詳見[操作與路線](winter/README.md)。
+
+從右上角「操作說明與設定」進入 [Ski Lab](http://127.0.0.1:5174/lab.html?resort=naeba)，可練習分解動作、看重播或切換經典雪場。按左上角「苗場 360」返回。兩種模式切換時會重新開始。
+
+## Ski Lab 雙板模擬
 
 以 Three.js + TypeScript 打造的即時 3D 雙板滑雪互動模擬器。不同於一般僅靠左右鍵轉向的街機滑雪遊戲，本作直接模擬雙板滑雪的六個身體控制維度，讓**犁式煞停、犁式轉彎、半犁式轉平行（Wedge Christie）、平行滑移彎、純刻滑鐵軌彎（Carving）、橫板側滑（Sideslip）與冰球急煞（Hockey Stop）**自然湧現。
 
@@ -20,6 +26,19 @@ npm run build
 npm test
 ```
 
+## 苗場王子與 Ski Lab
+
+[直接進入苗場](http://127.0.0.1:5174/lab.html?resort=naeba)，或在左上角切換雪場。選 E1 初級、F1 中級、B2 競技或 A1 大斜面後，從「自由滑行」選單挑選示範。示範會從該出發台重新開始。操作滑雪控制即可接手，按 Tab 可慢動作重播。切換雪場會清空雪痕與重播。
+
+動作依據鄰近專案 ski-lab 版本 `a727fc0` 的 `src/curriculum.js`、`src/physics.ts` 和 `v2/src/biomech.ts`。站姿在出發台展示承重變化，其餘動作由 60 Hz 控制輸入驅動。連續彎週期縮為四秒以配合實際滑速。這是隨專案保存的版本，更新 ski-lab 後需同步檢查 `src/input/lab-drills.ts`。
+
+### 苗場資料來源與更新
+
+- 標高由[日本國土地理院標高圖磚](https://maps.gsi.go.jp/development/ichiran.html)加工，依 dem5a、dem5b、dem 順序補值，使用 900 m 基準與 5 m 網格。中央區涵蓋 1,140 × 2,090 m，以容納第 3 高速纜車山麓站。
+- 雪道中心線與纜車端點取自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，衍生地圖資料依 ODbL 提供。中譯名稱、寬度及壓雪度採用附件設定。樹林、安全網、遠山與建物等為遊戲美術，非現場測繪。地圖僅供模擬。
+- `public/data/` 已包含執行所需檔案，遊戲不連外取圖。使用 Node 22.18+ 執行 `npm run data:naeba` 可重建資料。原始快取位於 `node_modules/.naeba/`，移走該快取即可重新下載。Overpass 無回應時改讀 OSM 地圖 API，離線時沿用已封裝資料。
+- 啟動開發伺服器後，另開終端機執行 `npm run test:e2e -- e2e/naeba.spec.ts` 可用本機 Chrome 驗證出發台、刻滑示範、手動接管及重播切場。
+
 ## Phase 1 核心特色
 
 - **即時 60 Hz 雙板生物力學與物理**：獨立左右板立刃與偏角、屈伸引伸卸重（Unweighting `normalG`）、前後重心（壓靴舌 vs 後座）、左右承重轉移（支援「教練輔助」與「Pro 全手動滑鼠承重」切換）、解析式兩段 IK（嚴格骨長不變量）與即時動作診斷。
@@ -27,7 +46,7 @@ npm test
 - **即時教練 HUD 與 10 秒慢動作重播**：即時雙腳六區足底壓力熱區圖、俯視雙板姿態圖、7 種視角（含第一人稱雪鏡 POV）、`X` 光骨骼透視，以及 `Tab` 進入最近 10 秒慢動作重播（`1× / ½× / ¼×` 與逐格步進）。
 - **擴充架構預留**：`src/core/types.ts` 已預留 `WorldOverlay`（Phase 2 門旗關卡）與 `InputProvider`（Phase 3 前鏡頭 MediaPipe 體感控制）插槽。
 
-## 操作按鍵
+## Ski Lab 操作按鍵
 
 | 按鍵 | 雙板控制動作 |
 |---|---|

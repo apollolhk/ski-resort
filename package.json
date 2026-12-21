@@ -5,14 +5,17 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5174",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc -p winter && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5174",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "data:naeba": "node scripts/build-naeba-data.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.50.0",
+    "@types/node": "^22.20.8",
     "@types/three": "^0.187.0",
+    "fflate": "^0.8.3",
     "three": "^0.187.0",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",

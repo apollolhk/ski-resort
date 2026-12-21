@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import type { TerrainQuery, TrailId } from '../core/types';
+import { buildSafetyNet } from './safety-net';
 import { getTrailPaths } from './terrain';
 
 export interface ResortProps {
@@ -196,7 +197,12 @@ function buildForest(terrain: TerrainQuery): {
 
   const isClearOfTrails = (x: number, z: number): boolean => {
     // 避開所有壓雪雪道與 6m 緩衝帶、以及山腳廣場與纜車終點附近
-    if (z > 1105 && Math.abs(x) < 52) return false;
+    for (const {base, top} of terrain.lifts ?? []) {
+      const dx = top.x - base.x, dz = top.z - base.z;
+      const t = Math.max(0, Math.min(1, ((x-base.x)*dx + (z-base.z)*dz)/(dx*dx+dz*dz)));
+      if (Math.hypot(x-base.x-t*dx, z-base.z-t*dz) <= 11) return false;
+    }
+    if (!terrain.polylines && z > 1105 && Math.abs(x) < 52) return false;
     const s0 = terrain.sample(x, z);
     if (s0.groomed > 0.001) return false;
     // 四向檢查 5m 距離，確保樹冠絕不侵入雪道
@@ -211,9 +217,10 @@ function buildForest(terrain: TerrainQuery): {
     return true;
   };
 
-  for (let k = 0; k < 4200; k++) {
-    const x = -178 + r() * 356;
-    const z = -25 + r() * 1245;
+  const b = terrain.bounds;
+  for (let k = 0; k < (terrain.polylines ? 16500 : 4200); k++) {
+    const x = terrain.polylines ? b.minX+r()*(b.maxX-b.minX) : -178 + r() * 356;
+    const z = terrain.polylines ? b.minZ+r()*(b.maxZ-b.minZ) : -25 + r() * 1245;
     if (vnoise(x * 0.022, z * 0.022) < 0.28) continue;
     if (!isClearOfTrails(x, z)) continue;
 
@@ -467,7 +474,26 @@ function buildTrailMarkersAndNets(terrain: TerrainQuery): THREE.Group {
     black: 0xf97316,
   };
 
-  for (const tr of trails) {
+  for (const tr of terrain.polylines ?? []) {
+    let distance = 12;
+    for (let i = 1; i < tr.points.length; i++) {
+      const a = tr.points[i-1], b = tr.points[i];
+      const dx = b.x-a.x, dz = b.z-a.z, length = Math.hypot(dx,dz);
+      for (; distance < length; distance += 26) {
+        for (const side of [-1,1]) {
+          const offset = side*(tr.halfWidthM+1);
+          const x = a.x+(dx*distance+dz*offset)/length;
+          const z = a.z+(dz*distance-dx*offset)/length;
+          const sample = terrain.sample(x,z);
+          if (sample.trail !== 'offpiste') continue;
+          poleMatrices.push(new THREE.Matrix4().makeTranslation(x,sample.height,z));
+          tipColors.push(new THREE.Color(tr.trail==='black'?0x101625:colorMap[tr.trail]));
+        }
+      }
+      distance -= length;
+    }
+  }
+  if (!terrain.polylines) for (const tr of trails) {
     const col = new THREE.Color(colorMap[tr.id]);
     for (let z = tr.zStart + 18; z <= tr.zEnd - 15; z += 30) {
       const cx = tr.centerAtZ(z);
@@ -579,6 +605,8 @@ function buildTrailMarkersAndNets(terrain: TerrainQuery): THREE.Group {
     group.add(new THREE.Mesh(geo, netMat));
   };
 
+  if (terrain.polylines) return group.add(buildSafetyNet(terrain, netMat, netPostMat));
+
   const blackTr = trails.find((t) => t.id === 'black')!;
   const blueTr = trails.find((t) => t.id === 'blue')!;
   addNetRun(blackTr.centerAtZ, blackTr.halfWidthAtZ, 1, 90, 210);
@@ -610,6 +638,7 @@ function buildChairliftLine(
   endZ: number,
   towerCount: number,
   chairCount: number,
+  gondola = false,
 ): LiftLine {
   const group = new THREE.Group();
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.35 });
@@ -690,12 +719,24 @@ function buildChairliftLine(
   }
 
   // 吊椅模型
+  const cabinMat = new THREE.MeshStandardMaterial({ color: 0xd94522, roughness: 0.36 });
+  const windowMat = new THREE.MeshStandardMaterial({ color: 0x203954, roughness: 0.14, metalness: 0.48 });
   const makeChair = (): THREE.Group => {
     const c = new THREE.Group();
     const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.3, 6), darkMat);
     hanger.position.y = -1.15;
     c.add(hanger);
 
+    if (gondola) {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.92, 1.85), cabinMat);
+      const windows = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.16, 1.8), windowMat);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.14, 1.98), steelMat);
+      body.position.y = -3;
+      windows.position.y = -1.96;
+      roof.position.y = -1.31;
+      c.add(body, windows, roof);
+      return c;
+    }
     const bench = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.55), seatMat);
     bench.position.set(0, -2.3, 0);
     c.add(bench);
@@ -871,18 +912,20 @@ export function createResortProps(terrain: TerrainQuery): ResortProps {
   group.add(markersAndNets);
 
   // 雙段纜車：西側「山腳→半山藍線高速纜車」＋中東側「半山→山頂銀峰纜車」（避開出發台視線）
-  const lowerLift = buildChairliftLine(terrain, -54, 1135, -104, 225, 10, 16);
-  const upperLift = buildChairliftLine(terrain, 44, 540, 40, 18, 7, 11);
-  group.add(lowerLift.group, upperLift.group);
-
-  const baseLodge = buildBaseLodgeAndArch(terrain);
-  group.add(baseLodge);
+  const lifts = terrain.lifts?.map(({base, top, code}) => {
+    const length = Math.hypot(top.x-base.x,top.z-base.z);
+    return buildChairliftLine(terrain,base.x,base.z,top.x,top.z,Math.ceil(length/65),Math.ceil(length/78),code === 'A');
+  }) ?? [
+    buildChairliftLine(terrain, -54, 1135, -104, 225, 10, 16),
+    buildChairliftLine(terrain, 44, 540, 40, 18, 7, 11),
+  ];
+  for (const lift of lifts) group.add(lift.group);
+  if (!terrain.polylines) group.add(buildBaseLodgeAndArch(terrain));
 
   return {
     group,
     update(dt: number) {
-      lowerLift.update(dt);
-      upperLift.update(dt);
+      for (const lift of lifts) lift.update(dt);
     },
     setQuality(q: 'high' | 'low') {
       forest.setQuality(q);
@@ -894,7 +937,11 @@ export function createResortProps(terrain: TerrainQuery): ResortProps {
         if (mesh.geometry) mesh.geometry.dispose();
         if (mesh.material) {
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          for (const m of mats) m.dispose();
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial) m.map?.dispose();
+            m.dispose();
+          }
+          if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
         }
       });
     },

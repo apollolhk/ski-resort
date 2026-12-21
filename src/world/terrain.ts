@@ -440,6 +440,8 @@ export function createResortTerrain(): TerrainQuery {
   }
 
   return {
+    resortId: 'classic',
+    resortName: '經典雪場',
     sample,
     spawns,
     bounds,

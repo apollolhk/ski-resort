@@ -1,13 +1,150 @@
 <!doctype html>
 <html lang="zh-Hant">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ski Resort 3D — 雙板滑雪互動模擬</title>
-  </head>
-  <body>
-    <canvas id="resort-canvas"></canvas>
-    <div id="hud-root"></div>
-    <script type="module" src="/src/main.ts"></script>
-  </body>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,height=device-height,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#142940"><title>Naeba 360　苗場滑雪場 · 雪季體驗</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./winter/ui.css">
+<script>
+if (['classic', 'naeba'].includes(new URLSearchParams(location.search).get('resort'))) {
+  location.replace('./lab.html' + location.search + location.hash)
+}
+</script>
+</head>
+<body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute"><symbol id="peak" viewBox="0 0 68 43"><path fill="currentColor" d="M0 39.2 18.5 10l6.1 9.2L36.3 0l12.1 19.7 5.3-7.9L68 36.3l-15.3-14-5.4 7-11-18.2-7.6 12.1 7.1-4.1 10.7 17.1-12.8-7.8-13.2 7.2 5-8.8-6.9-7.3-5.7 10.9 6.2-3.5-4.3 7.8L0 39.2Z"/><path fill="currentColor" d="M1.2 42.7c16.4-7.8 40.5-10.9 65.1-3.3-26.9-2.2-46.8-1-65.1 3.3Z"/></symbol></svg>
+<div id="load" role="status"><svg><use href="#peak"/></svg><b>NAEBA <em>360</em></b><div id="loadText">正在準備苗場的冬日雪景</div><div class="loadingline"></div></div>
+<canvas id="view" aria-label="苗場滑雪場 3D 模擬。拖曳環視，W 起步，A、D 轉彎，B 煞停。" tabindex="0"></canvas>
+<div id="hud" hidden>
+ <div class="wash"></div>
+ <header id="top">
+  <button id="brand" aria-label="回到第 4 雪道南側起點" title="回到 H1 起點"><svg class="mark"><use href="#peak"/></svg><span><b>NAEBA <em>360</em></b><small>苗場滑雪場</small></span></button>
+  <nav class="bar" aria-label="探索苗場">
+   <button id="map" title="雪場地圖 M"><i data-icon="map"></i>雪場地圖</button><span></span>
+   <button id="lift" title="選擇纜車路線"><i data-icon="lift"></i>纜車</button><span></span>
+   <button id="hotel" title="探索王子飯店"><i data-icon="hotel"></i>王子飯店</button>
+  </nav>
+  <div class="tools">
+   <button id="climate" class="bar" title="調整時間與天氣" aria-label="調整時間與天氣"><i data-icon="sun" id="weatherIcon"></i><b id="time">09:50</b><span id="temp">−6°</span><i data-icon="down" class="drop"></i></button>
+   <div class="bar tools2">
+    <button id="sound" aria-label="開啟環境音" title="開啟環境音" data-icon="mute"></button>
+    <button id="full" aria-label="全螢幕" title="全螢幕" data-icon="focus"></button>
+    <button id="help" aria-label="操作說明與設定" title="操作說明與設定" data-icon="help"></button>
+   </div>
+  </div>
+ </header>
+ <div id="metrics">
+   <div class="location"><span id="badge">H1</span><div><span id="loc">第 4 雪道南側</span><small id="class">初級</small></div></div>
+   <div id="readout"><output id="speed">0</output><span id="unit">km/h</span></div>
+   <div id="details"><span><i data-icon="mountain" id="stat1"></i><b id="alt">957 m</b></span><em></em><span><i data-icon="slope" id="stat2"></i><b id="grade">9°</b></span></div>
+ </div>
+ <button id="radar" aria-label="開啟雪場圖與雪道選單" title="開啟全圖">
+   <canvas width="496" height="378" id="radarMap"></canvas>
+   <span class="radarLabel"><i data-icon="pin"></i><b id="radarTxt">H1</b></span><i class="grow" data-icon="expand"></i>
+ </button>
+ <div id="message" role="status" hidden></div>
+ <div id="primary">
+   <div id="statusLine" hidden></div>
+   <div id="context" hidden></div>
+   <div id="dock" class="bar">
+    <button id="cam" title="切換視角 C"><i data-icon="camera"></i><span>跟拍</span></button>
+    <button id="primaryGo" class="gold"><i data-icon="play"></i><span>開始滑行</span></button>
+    <button id="auto" title="自動帶滑 G"><i data-icon="ski"></i><span>自動帶滑</span></button>
+    <button id="rate" title="模擬速度">1×</button>
+    <button id="reset" title="重回起點 R" aria-label="重新開始" data-icon="redo"></button>
+   </div>
+   <div id="keyHints"></div>
+ </div>
+ <div id="timeline" hidden><label for="seek" id="riding"></label><input id="seek" type="range" min="0" max="1000" value="0" aria-label="纜車搭乘進度"><span id="left"></span></div>
+ <div id="trailProgress" hidden><div></div></div>
+ <div id="touch" hidden>
+   <div id="pad" aria-label="拖動搖桿移動"><i data-icon="move"></i><span></span></div>
+   <div id="feet"><button data-key="KeyW" id="pedal">前進</button><button data-key="KeyB" id="brake">煞車</button></div>
+ </div>
+ <div id="pressure" hidden>
+  <button class="x" aria-label="關閉足壓" data-icon="close"></button>
+  <strong>雙板足壓</strong><div><section><canvas width="130" height="314" id="lf"></canvas><b id="lp"></b></section><section><canvas width="130" height="314" id="rf"></canvas><b id="rp"></b></section></div>
+  <span id="tech"></span>
+ </div>
+ <button id="clean" aria-label="隱藏介面" title="隱藏介面 H" data-icon="off"></button>
+ <div id="attrib">地形 © 國土地理院　路線 © OpenStreetMap contributors</div>
+</div>
+<button id="show" hidden title="顯示介面 H" aria-label="顯示介面" data-icon="eye"></button>
+<dialog id="weather" class="pop">
+ <div class="head"><h2>時間與天氣</h2><button data-close aria-label="關閉" data-icon="close"></button></div>
+ <div class="timeBar"><span>苗場當地時間<small>模擬 · 2 月</small></span><output id="clock">09:50</output></div>
+ <input id="hour" type="range" min="360" max="1230" step="1" value="590" aria-label="一天中的時間">
+ <div id="quarters"><button data-minute="390">清晨</button><button data-minute="590">上午</button><button data-minute="795">午後</button><button data-minute="1000">黃昏</button><button data-minute="1140">夜滑</button></div>
+ <div class="weatherOptions"><button data-weather="0"><i data-icon="sun"></i>晴天</button><button data-weather="1"><i data-icon="flurry"></i>飄雪</button><button data-weather="2"><i data-icon="snow"></i>大雪</button><button data-weather="3"><i data-icon="mist"></i>山霧</button></div>
+ <div class="clockrow">時間流動<div id="pass"><button data-clock="0">固定</button><button data-clock="1">1×</button><button data-clock="60">60×</button><button data-clock="600">600×</button></div></div>
+ <div id="weatherInfo">壓雪表面清晰，能見度佳。</div>
+</dialog>
+<dialog id="atlas" class="panel">
+ <div class="atlasBar"><div class="tabs" role="group" aria-label="地圖類別"><button id="runTab"><i data-icon="map"></i>雪道 <small>24</small></button><button id="liftTab"><i data-icon="lift"></i>纜車 <small>12</small></button></div><button data-close aria-label="關閉地圖" data-icon="close"></button></div>
+ <div id="mapBody">
+   <div id="leftList"><div id="filters"></div><div id="items"></div></div>
+   <div id="bigMap">
+     <canvas id="atlasMap" aria-label="苗場滑雪場地形圖，可拖曳地圖、縮放並選擇路線"></canvas>
+     <div class="zoom"><button id="plus" data-icon="plus" aria-label="放大"></button><button id="minus" data-icon="minus" aria-label="縮小"></button><button id="fit" data-icon="locate" title="定位所選路線" aria-label="定位所選路線"></button></div>
+     <div id="mapCaption">示意地形 · 山頂在上</div>
+     <div class="routeInfo">
+       <div><h2 id="selection"></h2><small id="jp"></small><p id="desc"></p><small id="routeNote"></small></div>
+       <canvas width="358" height="98" id="profile" aria-label="標高剖面"></canvas>
+       <button class="gold" id="launch">開始滑行</button>
+     </div>
+   </div>
+ </div>
+</dialog>
+<dialog id="manual" class="panel narrow">
+ <div class="head"><h2>操作與設定</h2><button data-close aria-label="關閉" data-icon="close"></button></div>
+ <div class="scroll">
+  <div class="tabs" role="group" aria-label="操作設定分類"><button data-info="guide">操作</button><button data-info="settings">偏好設定</button><button data-info="data">模擬資料</button></div>
+  <section id="guide">
+   <p><a href="./lab.html?resort=naeba">進入 Ski Lab 練習動作與慢動作重播 →</a></p>
+   <p>按「開始滑行」跟著雪道下山，或直接按 W 自己滑。自動帶滑中可隨時按方向鍵接手。</p>
+   <div class="keyTable">
+   <span>前進推杖、後移減速</span><b>W / S　或　↑ / ↓</b>
+   <span>左右立刃轉彎</span><b>A / D　或　← / →</b>
+   <span>推板轉向、犁式</span><b>Q / E　・　V</b>
+   <span>下蹲、點杖、急煞</span><b>空白鍵　・　F　・　B</b>
+   <span>步行與滑雪切換</span><b>Z</b>
+   <span>搭車、到站或進出飯店</span><b>T</b>
+   <span>切換視角、開啟地圖</span><b>C　・　M</b>
+   <span>帶滑、暫停、重來</span><b>G　・　P　・　R</b>
+   <span>足壓、透視骨架、隱藏介面</span><b>L　・　X　・　H</b>
+   </div>
+   <h3>環視與步行</h3><p>拖曳畫面環視，滾輪縮放，按兩下回正。步行時用 W / S 前後移動、A / D 轉向、Q / E 側移。靠近玻璃門會自動開門。進入大廳後，點選寄物櫃、服務台、電梯或休息區可以步行前往。到電梯前按 T 或「前往客房」參觀 4 號館雙人房。</p>
+   <h3>手機操作</h3><p>左手拖動搖桿，右手控制前進或煞車。滑動畫面轉頭，兩指縮放。橫放手機能看到更寬的雪場。</p>
+   <h3>親子行前試走</h3><p>先到王子飯店 4 號館，從大廳走出雪場，搭 H 第 4 雙人纜車，選 H1 或 H2 滑回飯店前。</p>
+  </section>
+  <section id="settings" hidden>
+   <h3>即時畫質</h3><div class="switchrow"><button data-quality="0">流暢</button><button data-quality="1">平衡</button><button data-quality="2">精細</button></div>
+   <p>精細模式可提高高密度螢幕解析度。若轉頭時不順，請改用流暢模式。</p>
+   <div class="pref"><span>環境音</span><button id="audioToggle"></button></div>
+   <div class="pref"><span>雙腳承重與足壓</span><button id="lab"></button></div>
+   <div class="pref"><span>骨架透視</span><button id="bones"></button></div>
+   <div class="pref"><span>滑雪時顯示操作提示</span><button id="hints"></button></div>
+   <div class="pref"><span>減少鏡頭晃動</span><button id="motion"></button></div>
+   <h3>本次雪季體驗</h3><p id="record"></p>
+  </section>
+  <section id="data" hidden>
+   <h3>苗場 · 2026–27 雪季</h3>
+   <p>本頁為獨立製作的冬季模擬。涵蓋苗場 24 條編號雪道與 12 條纜車，跨區龍纜車模擬至田代站，可折返。神樂雪場不在滑行範圍內。</p>
+   <p>雪道、天候、氣溫、人流與燈光為情境預覽。體驗開放全線雙向試乘，實際夜滑範圍、運行方向與開放狀態請以<a href="https://www.princehotels.co.jp/ski/naeba/winter/coursemap/" target="_blank" rel="noopener">雪場公告</a>為準。請勿用本頁導航。</p>
+   <h3>地形與比例</h3>
+   <p>世界以公尺建置。地形加工自日本<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">國土地理院標高圖磚</a>，主雪區使用 5 m 級資料，缺值由 10 m 級資料補足。為滑行整平局部坡面與站台。</p>
+   <p>路線與建物位置參考 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>。<a download="Naeba-routes-ODbL.json" id="getData" href="#">下載衍生路線資料</a>，適用 ODbL 1.0。</p>
+   <p>依<a href="https://www.princehotels.co.jp/file.jsp?id=205769" target="_blank" rel="noopener">官方雪道圖</a>核對編號、難度、座位與纜車長度。索線以立體弧長校準，站位、塔高、車速和索垂近似。滑行距離取自模型軌跡，包含部分連接段。</p>
+   <p>王子飯店參考<a href="https://www.princehotels.co.jp/naeba/files/2526floormap.pdf" target="_blank" rel="noopener">飯店配置圖</a>與<a href="https://www.princehotels.com/naeba/guest-rooms/bldg4-4rtan/" target="_blank" rel="noopener">4 號館 Twin A 房型</a>。出入口、公共空間、樓層及窗景經重建，與現場會有差異。</p>
+   <h3>模型與材質</h3>
+   <p>以 Blender 建模並用 Cycles 渲染樹形。整合前版雙板滑雪物理與姿態。Three.js 與 fflate 執行離線場景，Barlow Condensed 數字字體。天空與雪面使用 <a href="https://polyhaven.com/" target="_blank" rel="noopener">Poly Haven</a> CC0 素材。</p>
+  </section>
+ </div>
+</dialog>
+<script>
+function failed(msg){let el=document.getElementById('load');el.hidden=false;el.innerText='3D 場景無法載入。請用已啟用硬體加速的 Chrome 或 Safari 開啟。\n'+String(msg).slice(0,210)}
+window.addEventListener('error',e=>failed(e.message));window.addEventListener('unhandledrejection',e=>failed(e.reason))
+</script>
+<script type="module" src="./winter/main.ts"></script>
+</body>
 </html>

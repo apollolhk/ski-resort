@@ -323,10 +323,11 @@ export function stepPhysics(
   const rightLoad = 1 - leftLoad;
 
   // ── 5. 雙板立刃角（rollDeg）與偏角（yawDeg） ──
-  const absHeadingNow = Math.abs(wrapDeg(state.headingDeg));
-  const acrossSlope = Math.abs(absHeadingNow - 90) < 28;
+  // The fall line in Naeba rotates with the terrain. Heading zero is world south.
+  const relativeHeading = wrapDeg(state.headingDeg - Math.atan2(-curTerrain.fallLine[0],curTerrain.fallLine[2])*RAD2DEG);
+  const acrossSlope = curTerrain.slopeDeg > 1 && Math.abs(Math.abs(relativeHeading) - 90) < 28;
   const sidestepCommand =
-    acrossSlope &&
+    acrossSlope && !input.polePlantTrigger &&
     currentSpeed < 1.4 &&
     (input.flexInput < -0.2 || (input.foreAftInput > 0.3 && currentSpeed < 1.1));
 
@@ -335,7 +336,7 @@ export function stepPhysics(
   let parallelRollTarget = effEdgeInput * 46;
   if (sidestepCommand && Math.abs(effEdgeInput) < 0.2) {
     // 橫板側步時自動立起上坡刃（朝右 +90° 時左側為上坡 → roll < 0；朝左 -90° 時右側為上坡 → roll > 0）
-    parallelRollTarget = state.headingDeg > 0 ? -18 : 18;
+    parallelRollTarget = relativeHeading > 0 ? -18 : 18;
   }
 
   // 犁式內刃目標：雙板維持基礎內刃（左 +、右 -），隨轉向與承重偏置加深外側板
