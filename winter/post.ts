@@ -1,6 +1,7 @@
 // 環境遮蔽、細節銳化與去色帶。只在「均衡」與「高畫質」使用。
 import * as T from 'three'
 import {renderer,scene,camera,env} from './render'
+import {touch} from './data'
 let main:T.WebGLRenderTarget|undefined,ao:T.WebGLRenderTarget|undefined,soft:T.WebGLRenderTarget|undefined,w=0,h=0
 const quad=new T.Mesh(new T.PlaneGeometry(2,2)),stage=new T.Scene(),eye=new T.Camera();quad.frustumCulled=false;stage.add(quad)
 const vs='varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}'
@@ -45,7 +46,7 @@ function size(){
 }
 function pass(m:T.Material,t:T.WebGLRenderTarget|null){quad.material=m;renderer.setRenderTarget(t);renderer.render(stage,eye)}
 export function present(){
- if(env.quality===0){if(w)dropPost();renderer.setRenderTarget(null);renderer.render(scene,camera);return}
+ if(env.quality===0||touch){if(w)dropPost();renderer.setRenderTarget(null);renderer.render(scene,camera);return}
  size();renderer.setRenderTarget(main);renderer.render(scene,camera)
  const calls=renderer.info.render.calls,tris=renderer.info.render.triangles
  u.inv.value.copy(camera.projectionMatrixInverse);u.near.value=camera.near;u.far.value=camera.far;u.scale.value=.5/Math.tan(camera.fov*Math.PI/360);u.night.value=env.night;u.depth.value=env.indoors?.38:.86

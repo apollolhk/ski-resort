@@ -286,7 +286,8 @@ export async function applyGround(){
  await renderer.compileAsync(probe,camera,scene);groundReady=true;quality()
 }
 export async function applyForest(){
- hdForest=forestMaterial();hdShadow=forestShadow();hdNear=nearTrees();quality()
+ // 三樣都建好才一起換上，任何一樣失敗就保留原本的樹林
+ const material=forestMaterial(),shadow=forestShadow(),near=nearTrees();hdForest=material;hdShadow=shadow;hdNear=near;quality()
 }
 /** 依目前畫質切換基本版與高畫質材質。 */
 export function quality(){

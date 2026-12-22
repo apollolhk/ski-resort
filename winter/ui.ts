@@ -1,5 +1,5 @@
 import {$,paths,ids,runs,cables,codes,lifts,ground,height,doors,ha,nearestDoor,hotel,local,toWorld,stations,dist,grades,files,catalog,fmt,abs,min,max,atan2,round,clamp,wrap,bearing,hypot,rad,PI,sin,cos,v3} from './data'
-import {env,resize,canvas,camera,sharp,sharperShadows} from './render'
+import {env,resize,canvas,camera,sharp,sharperShadows,saveQuality} from './render'
 import {quality as terrainQuality} from './terrain'
 import {followQuality} from './hd'
 import {icon,icons} from './icons'
@@ -368,7 +368,7 @@ export function setupUI(){
  for(let b of all('[data-minute]'))b.onclick=()=>{env.hour=+b.dataset.minute/60;weather()}
  for(let b of all('[data-weather]'))b.onclick=()=>{env.weather=+b.dataset.weather;weather()}
  for(let b of all('[data-clock]'))b.onclick=()=>{env.clock=+b.dataset.clock;weather()}
- for(let b of all('[data-quality]'))b.onclick=()=>{env.quality=+b.dataset.quality;env.perf=1;resize();terrainQuality();if(sharp)sharperShadows();followQuality();preferences()}
+ for(let b of all('[data-quality]'))b.onclick=()=>{env.quality=+b.dataset.quality;saveQuality();env.perf=1;resize();terrainQuality();if(sharp)sharperShadows();followQuality();preferences()}
  $('hour').oninput=e=>{env.hour=Number(e.target.value)/60;weather()}
  $('seek').oninput=e=>{if(S.ride)rideSeek(Number(e.target.value)/1000)}
  $('seek').onchange=e=>e.target.blur()

@@ -8,6 +8,8 @@ export const dist=(a,b)=>hypot(b[0]-a[0],b[1]-a[1]),bearing=(a,b)=>atan2(b[0]-a[
 export const $=(id:string)=>document.getElementById(id) as any
 export function rng(s=11733){return ()=>((s=Math.imul(1664525,s)+1013904223>>>0)/4294967296)}
 export const rnd=rng()
+/** 手機與平板：不下載高畫質包，也不跑額外的後製。 */
+export const touch=matchMedia('(pointer: coarse)').matches
 import packUrl from './resort.zip?url'
 const response = await fetch(packUrl)
 if (!response.ok) throw new Error('雪場資源載入失敗 ' + response.status)

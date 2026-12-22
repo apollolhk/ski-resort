@@ -2,7 +2,7 @@
 import * as T from 'three'
 import {unpack} from './pack'
 import {KTX2Loader} from 'three/examples/jsm/loaders/KTX2Loader.js'
-import {files,meshes,readPackSlowly,$} from './data'
+import {files,meshes,readPackSlowly,touch,$} from './data'
 import {U,renderer,scene,camera,env,sharperShadows,surfaceHD,skyHD,reflections} from './render'
 import {applyGround,applyForest,quality as terrainQuality} from './terrain'
 import {invalidateShade} from './vista'
@@ -25,21 +25,23 @@ import lightTwin from './hd/light-twin.jpg?url'
 import lightHall from './hd/light-concourse.jpg?url'
 export const hd={state:'idle' as 'idle'|'loading'|'ready'|'failed'|'skipped',bytes:0,total:HD_BYTES,done:[] as string[],failed:[] as string[]}
 declare const HD_BYTES:number
-const lowMemory=()=>((navigator as any).deviceMemory||8)<4
-const phone=()=>matchMedia('(pointer: coarse)').matches&&Math.min(screen.width,screen.height)<900
-/** 手機、省流量模式、記憶體不足或顯示卡貼圖上限太小時不下載。 */
+// 全部載入後約用 0.8 GB 顯示記憶體；瀏覽器不回報記憶體時當作足夠
+const lowMemory=()=>((navigator as any).deviceMemory||8)<8
+/** 手機、平板、省流量模式、記憶體不足 8 GB 或顯示卡貼圖上限太小時不下載。 */
 export function eligible(){
  const save=(navigator as any).connection?.saveData
- return !phone()&&!lowMemory()&&!save&&renderer.capabilities.maxTextureSize>=8192&&!location.hash.includes('basic')
+ return !touch&&!lowMemory()&&!save&&renderer.capabilities.maxTextureSize>=8192&&!location.hash.includes('basic')
 }
+/** 連線或背景解碼太久沒有回應就放棄這一批，後面幾批才接得下去。 */
+const within=<V>(job:Promise<V>,seconds:number)=>new Promise<V>((done,fail)=>{const t=setTimeout(()=>fail(new Error('等太久沒有回應')),seconds*1000);job.then(done,fail).finally(()=>clearTimeout(t))})
 /** 目前這一批的下載開關；改選「流暢」或同批有檔案失敗時整批停下。 */
 let stop=new AbortController()
 // 有些主機找不到檔案時會回傳一般網頁（狀態碼仍是 200），所以要看檔頭
 const heads:[RegExp,number[]][]=[[/\.jpg/,[255,216,255]],[/\.zip/,[80,75,3,4]],[/\.ktx2/,[171,75,84,88]]]
 async function grab(url:string){
- const {signal}=stop,r=await fetch(url,{signal});if(!r.ok||!r.body)throw new Error('HTTP '+r.status+' '+url)
+ const {signal}=stop,r=await within(fetch(url,{signal}),30);if(!r.ok||!r.body)throw new Error('HTTP '+r.status+' '+url)
  const reader=r.body.getReader(),parts:Uint8Array[]=[];let n=0
- for(;;){const {done,value}=await reader.read();if(done)break;signal.throwIfAborted();parts.push(value);n+=value.length;hd.bytes+=value.length;progress()}
+ for(;;){const {done,value}=await within(reader.read(),30);if(done)break;signal.throwIfAborted();parts.push(value);n+=value.length;hd.bytes+=value.length;progress()}
  const all=new Uint8Array(n);let o=0;for(const p of parts){all.set(p,o);o+=p.length}
  const head=heads.find(h=>h[0].test(url))?.[1];if(head?.some((v,i)=>all[i]!==v))throw new Error('內容不是預期的素材檔 '+url)
  return all
@@ -50,12 +52,10 @@ function progress(){
  el.hidden=hd.state!=='loading';if(!el.hidden)$('hdText').textContent='高畫質載入中 '+p+'%'
 }
 let ktx:KTX2Loader
-/** 背景解碼沒有回應時放棄這一批，後面幾批才接得下去。 */
-const within=<V>(job:Promise<V>,seconds=60)=>new Promise<V>((done,fail)=>{const t=setTimeout(()=>fail(new Error('解碼逾時')),seconds*1000);job.then(done,fail).finally(()=>clearTimeout(t))})
 async function compressed(url:string,repeat=false,srgb=false){
  const data=await grab(url),blob=URL.createObjectURL(new Blob([data]))
  try{
-  const t=await within(ktx.loadAsync(blob));t.wrapS=t.wrapT=repeat?T.RepeatWrapping:T.ClampToEdgeWrapping;t.colorSpace=srgb?T.SRGBColorSpace:T.NoColorSpace
+  const t=await within(ktx.loadAsync(blob),60);t.wrapS=t.wrapT=repeat?T.RepeatWrapping:T.ClampToEdgeWrapping;t.colorSpace=srgb?T.SRGBColorSpace:T.NoColorSpace
   t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=repeat?6:4;t.needsUpdate=true;return t
  }finally{URL.revokeObjectURL(blob)}
 }
@@ -113,7 +113,9 @@ async function buildings(){
   if(range[m.name]&&!(m as any).isInstancedMesh)far.push({m,lo,hi,d:range[m.name]})
  })
  // 換下來的光影貼圖與模型不再使用；遠處還要用的輕量模型留著
- U.uTwin.value.dispose();U.uLobby.value.dispose();U.uTwin.value=twin;U.uLobby.value=hall;surfaceHD()
+ U.uTwin.value.dispose();U.uLobby.value.dispose();U.uTwin.value=twin;U.uLobby.value=hall
+ // 玻璃倒影與積雪起伏要用到天空和雪面的素材，缺了就沿用原本外觀
+ if(hd.done.includes('skies')&&hd.done.includes('ground'))surfaceHD()
  const kept=new Set(far.map(f=>f.lo));for(const g of swap.keys())if(!kept.has(g))g.dispose()
 }
 const jobs={skies,ground,forest,buildings}

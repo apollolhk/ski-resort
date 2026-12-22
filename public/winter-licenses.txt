@@ -237,5 +237,6 @@ Poly Haven assets, CC0 (https://polyhaven.com/license), modified for this projec
 - Night sky: Qwantani Night (Pure Sky) by Greg Zaal, Jarod Guest - https://polyhaven.com/a/qwantani_night_puresky
 
 Terrain shading
-出典：国土地理院（地理院タイル：標高タイル DEM1A・DEM5A ほか、写真）を加工して作成
+出典：国土地理院（地理院タイル：標高タイル DEM1A・DEM5A ほか、写真、全国ランドサットモザイク画像）を加工して作成
+データソース：Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）
 https://maps.gsi.go.jp/development/ichiran.html

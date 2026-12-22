@@ -2,7 +2,10 @@ import * as T from 'three'
 import {$,C,v3,rng,rnd,grids,files,textures,clamp,mix,abs,min,max,sin,cos,PI,floor,round,smooth,height,meshes,rad,hypot} from './data'
 export const canvas=$('view'),scene=Object.assign(new T.Scene(),{fog:new T.FogExp2(0xc6dff4,.00014)}),camera=new T.PerspectiveCamera(57,1,.079,31500)
 export let renderer:T.WebGLRenderer
-export const env={hour:590/60,weather:0,clock:0,snow:0,cloud:0,daylight:1,twilight:0,night:0,haze:0,sun:v3(),indoors:false,quality:1,perf:1,sim:0}
+/** 記住上次選的畫質，選過「流暢」的人重新整理後才不會又開始下載。 */
+const savedQuality=()=>{try{const q=Number(localStorage.getItem('naeba-quality')??1);return [0,1,2].includes(q)?q:1}catch{return 1}}
+export const saveQuality=()=>{try{localStorage.setItem('naeba-quality',String(env.quality))}catch{/* 無痕模式不能存就算了 */}}
+export const env={hour:590/60,weather:0,clock:0,snow:0,cloud:0,daylight:1,twilight:0,night:0,haze:0,sun:v3(),indoors:false,quality:savedQuality(),perf:1,sim:0}
 const uni=(value:any)=>({value}),rndNoise=rng(33)
 const noise=new T.DataTexture(Uint8Array.from({length:256*256*4},()=>rndNoise()*256),256,256)
 noise.magFilter=T.LinearFilter;noise.minFilter=T.LinearMipmapLinearFilter;noise.generateMipmaps=true;noise.wrapS=noise.wrapT=T.RepeatWrapping;noise.needsUpdate=true

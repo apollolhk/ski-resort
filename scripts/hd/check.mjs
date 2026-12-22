@@ -1,5 +1,6 @@
 // 高畫質包的退回情境：node scripts/hd/check.mjs [網址] [截圖資料夾]
 import { chromium, devices } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 const base = process.argv[2] || 'http://127.0.0.1:5174/', out = process.argv[3];
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist'] });
 const isHD = u => !/[?&](import|url)/.test(u) && /\/hd\/|(ground|sky|snow|tree|twig|rock|models|light)-?[\w-]*\.(jpg|ktx2|zip)/.test(u);
@@ -53,6 +54,24 @@ const tests = [
     await speed(-1); await click(1); await click(0); await click(1); await t.settle(); const h = await t.hd(), sky = t.hits.filter(u => /sky-/.test(u)).length;
     say(h.state === 'ready' && h.done.length === 4 && !h.failed.length && h.bytes === h.total && sky === 4 && !t.errs.length, '切回後從沒完成的那批接著下載', `${h.done} 天空只抓${sky}次 ${h.bytes}/${h.total} ${t.errs}`);
     const on = await textures(); await click(0); const off = await textures(); await click(1); const back = await textures(); say(off < on && back === on, '流暢會釋放後製緩衝', `貼圖數 ${on}→${off}→${back}`); await t.c.close();
+  },
+  async () => {
+    const other = readFileSync(new URL('../../winter/hd/models.zip', import.meta.url)), t = await open('#qa', {}, r => /tree-near/.test(r.request().url()) ? r.fulfill({ status: 200, body: other }) : r.continue()); await t.settle(); const m = await t.moves(), h = await t.hd(), k = await t.covered();
+    say(h.failed.join() === 'forest' && h.done.length === 3 && m > 2 && !k && !t.errs.length, '樹林檔內容不對，保留原本樹林', `略過 ${h.failed} 移動${m.toFixed(1)}m 蓋住${k} ${t.errs}`); if (out) await t.p.screenshot({ path: out + '/wrong-forest.png' }); await t.c.close();
+  },
+  async () => {
+    const look = p => p.evaluate(() => { const keys = new Set(); dbg.scene.traverse(o => o.material?.customProgramCacheKey && keys.add(o.material.customProgramCacheKey())); return [...keys].filter(k => /^blender/.test(k)).join(); });
+    const t = await open('#qa', {}, r => /sky-/.test(r.request().url()) ? r.abort() : r.continue()); await t.settle(); const h = await t.hd(), key = await look(t.p); await t.c.close();
+    say(h.failed.join() === 'skies' && key === 'blender-v3' && !t.errs.length, '天空抓不到，建築沿用原本外觀', `${h.done}｜${key} ${t.errs}`);
+  },
+  async () => {
+    const t = await open('#qa', {}, r => /sky-day/.test(r.request().url()) ? undefined : r.continue()); await t.settle(); const h = await t.hd();
+    say(h.failed.join() === 'skies' && h.done.length === 3 && !t.errs.length, '連線卡住 30 秒後跳過，其他照換', `${h.done}｜略過 ${h.failed} ${t.errs}`); await t.c.close();
+  },
+  async () => {
+    const { defaultBrowserType, ...tablet } = devices['iPad Pro 11 landscape'], i = await open('#qa', tablet); await i.settle(); say((await i.hd()).state === 'skipped' && !i.hits.length && !i.errs.length, '平板不下載', `請求${i.hits.length} ${i.errs}`); await i.c.close();
+    const t = await open('#qa-basic'); await t.p.evaluate(() => document.querySelector('[data-quality="0"]').click()); t.hits.length = 0; await t.p.goto(base + '?again#qa'); await t.p.waitForSelector('body[data-ready="1"]', { timeout: 90000 }); await t.settle(); await t.p.waitForTimeout(800); const h = await t.hd(), q = await t.p.evaluate(() => dbg.env.quality);
+    say(h.state === 'skipped' && q === 0 && !t.hits.length && !t.errs.length, '選過流暢，重新開啟仍不下載', `畫質${q} 請求${t.hits.length} ${t.errs}`); await t.c.close();
   },
 ];
 const pick = process.argv[4]?.split(',').map(Number);
