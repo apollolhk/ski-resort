@@ -1,7 +1,7 @@
 // 環境遮蔽、細節銳化與去色帶。只在「均衡」與「高畫質」使用。
 import * as T from 'three'
 import {renderer,scene,camera,env} from './render'
-let main:T.WebGLRenderTarget,ao:T.WebGLRenderTarget,soft:T.WebGLRenderTarget,w=0,h=0
+let main:T.WebGLRenderTarget|undefined,ao:T.WebGLRenderTarget|undefined,soft:T.WebGLRenderTarget|undefined,w=0,h=0
 const quad=new T.Mesh(new T.PlaneGeometry(2,2)),stage=new T.Scene(),eye=new T.Camera();quad.frustumCulled=false;stage.add(quad)
 const vs='varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}'
 const u={tColor:{value:null},tDepth:{value:null},tAO:{value:null},inv:{value:new T.Matrix4()},px:{value:new T.Vector2()},half2:{value:new T.Vector2()},scale:{value:1},near:{value:.079},far:{value:31500},night:{value:0},sharp:{value:.2},depth:{value:.86},axis:{value:new T.Vector2()}}
@@ -33,9 +33,10 @@ void main(){
  float a=texture2D(tAO,v).r;vec3 q=lin(c);q*=mix(vec3(1.),mix(vec3(a*.92,a*.97,min(1.,a*1.05)),vec3(a),night),depth);
  c=enc(q);c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;gl_FragColor=vec4(c,1.);
 }`)
+const buffer=new T.Vector2()
 function size(){
- const s=renderer.getDrawingBufferSize(new T.Vector2());if(s.x===w&&s.y===h)return
- w=s.x;h=s.y;for(const t of [main,ao,soft])t?.dispose()
+ const s=renderer.getDrawingBufferSize(buffer);if(s.x===w&&s.y===h)return
+ dropPost();w=s.x;h=s.y
  main=new T.WebGLRenderTarget(w,h,{samples:4,type:T.UnsignedByteType,colorSpace:T.SRGBColorSpace,generateMipmaps:false,depthTexture:new T.DepthTexture(w,h,T.FloatType)})
  // 讓場景材質照直接上螢幕的方式輸出 sRGB，既有材質外觀才不會變
  main.texture.internalFormat='RGBA8';(main as any).isXRRenderTarget=true
@@ -44,7 +45,7 @@ function size(){
 }
 function pass(m:T.Material,t:T.WebGLRenderTarget|null){quad.material=m;renderer.setRenderTarget(t);renderer.render(stage,eye)}
 export function present(){
- if(env.quality===0){renderer.setRenderTarget(null);renderer.render(scene,camera);return}
+ if(env.quality===0){if(w)dropPost();renderer.setRenderTarget(null);renderer.render(scene,camera);return}
  size();renderer.setRenderTarget(main);renderer.render(scene,camera)
  const calls=renderer.info.render.calls,tris=renderer.info.render.triangles
  u.inv.value.copy(camera.projectionMatrixInverse);u.near.value=camera.near;u.far.value=camera.far;u.scale.value=.5/Math.tan(camera.fov*Math.PI/360);u.night.value=env.night;u.depth.value=env.indoors?.38:.86
@@ -52,4 +53,7 @@ export function present(){
  pass(aoMat,ao);u.tAO.value=ao.texture;u.axis.value.set(u.half2.value.x,0);pass(blurMat,soft);u.tAO.value=soft.texture;u.axis.value.set(0,u.half2.value.y);pass(blurMat,ao);u.tAO.value=ao.texture
  pass(outMat,null);renderer.info.render.calls=calls;renderer.info.render.triangles=tris
 }
-export function dropPost(){w=h=0}
+/** 顯示卡重置後舊緩衝已經不存在，直接重建。 */
+export function forgetPost(){main=ao=soft=undefined;w=h=0}
+/** 釋放後製用的畫面緩衝。 */
+function dropPost(){for(const t of [main,ao,soft])t?.dispose();w=h=0}

@@ -11,7 +11,8 @@ async function open(hash, opt = {}, route) {
   await p.goto(base + hash); await p.waitForSelector('body[data-ready="1"]', { timeout: 90000 });
   const settle = () => p.waitForFunction(() => !['idle', 'loading'].includes(dbg.hd.state), null, { timeout: 60000 });
   const moves = async () => { const a = await p.evaluate(() => { dbg.run('H1', true, 0); return dbg.S.p.slice(); }); await p.waitForTimeout(2500); const z = await p.evaluate(() => dbg.S.p.slice()); return Math.hypot(a[0] - z[0], a[1] - z[1]); };
-  return { c, p, errs, hits, settle, moves, hd: () => p.evaluate(() => ({ ...dbg.hd })) };
+  const covered = () => p.evaluate(() => !document.getElementById('load').hidden);
+  return { c, p, errs, hits, settle, moves, covered, hd: () => p.evaluate(() => ({ ...dbg.hd })) };
 }
 const tests = [
   async () => { const t = await open('#qa-basic'); await t.settle(); const m = await t.moves(), h = await t.hd(); say(h.state === 'skipped' && !t.hits.length && m > 2 && !t.errs.length, '#basic 不下載、能滑', `${h.state} 請求${t.hits.length} 移動${m.toFixed(1)}m ${t.errs}`); await t.c.close(); },
@@ -28,6 +29,31 @@ const tests = [
     say(!t.errs.length, '四種天候無錯誤', String(t.errs)); await t.c.close();
   },
   async () => { const c = await b.newContext(), p = await c.newPage(), errs = [], hits = []; p.on('pageerror', e => errs.push(e.message)); p.on('request', r => isHD(r.url()) && hits.push(r.url())); await p.goto(base + 'lab.html'); await p.waitForTimeout(4000); say(!errs.length && !hits.length && await p.locator('canvas').count() > 0, 'Ski Lab 不受影響', `請求${hits.length} ${errs}`); await c.close(); },
+  async () => {
+    const t = await open('#qa', {}, r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>x</title>' })); await t.settle(); const m = await t.moves(), h = await t.hd(), k = await t.covered();
+    say(h.state === 'failed' && h.failed.length === 4 && m > 2 && !k && !t.errs.length, '主機回傳網頁而不是素材，仍能滑', `${h.state} 略過${h.failed} 移動${m.toFixed(1)}m 蓋住${k} ${t.errs}`); await t.c.close();
+  },
+  async () => {
+    const t = await open('#qa', {}, r => /models|tree-near/.test(r.request().url()) ? r.fulfill({ status: 200, body: Buffer.from('504b0304' + '00'.repeat(400), 'hex') }) : r.continue()); await t.settle(); const m = await t.moves(), h = await t.hd(), k = await t.covered();
+    say(h.failed.join() === 'forest,buildings' && h.done.length === 2 && m > 2 && !k && !t.errs.length, '壓縮檔損壞，其他照換', `${h.done}｜略過 ${h.failed} 蓋住${k} ${t.errs}`); await t.c.close();
+  },
+  async () => {
+    const c = await b.newContext({ viewport: { width: 1280, height: 720 } }), p = await c.newPage(), errs = []; let hit = 0; p.on('pageerror', e => errs.push(e.message));
+    await c.route(/pack-worker/, r => { hit++; return r.fulfill({ status: 200, contentType: 'text/javascript', body: 'onmessage=()=>{throw new Error("worker broke")}' }); });
+    await p.goto(base + '#qa'); await p.waitForSelector('body[data-hd]', { timeout: 90000 }); const h = await p.evaluate(() => ({ ...dbg.hd, k: !document.getElementById('load').hidden }));
+    say(hit > 0 && h.done.length === 4 && !h.k && !errs.length, '背景解壓出錯，改在頁面解壓', `攔截${hit} ${h.done} 蓋住${h.k} ${errs}`); await c.close();
+  },
+  async () => {
+    const t = await open('#qa-basic'), net = await t.c.newCDPSession(t.p), speed = n => net.send('Network.emulateNetworkConditions', { offline: false, latency: 5, downloadThroughput: n, uploadThroughput: -1 });
+    const click = q => t.p.evaluate(q => document.querySelector(`[data-quality="${q}"]`).click(), q), textures = () => t.p.evaluate(() => { dbg.draw(); return dbg.renderer.info.memory.textures; });
+    await speed(7e6); await t.p.evaluate(() => { location.hash = 'qa'; }); await click(1);
+    await t.p.waitForFunction(() => dbg.hd.done.length === 1 && dbg.hd.bytes > dbg.hd.total * .2, null, { timeout: 60000 }); const during = (await t.hd()).bytes;
+    await click(0); await t.p.waitForTimeout(1200); const a = await t.hd(), n = t.hits.length; await t.p.waitForTimeout(2500); const z = await t.hd(), label = await t.p.evaluate(() => document.getElementById('hd').hidden);
+    say(a.state === 'skipped' && z.bytes === a.bytes && a.bytes < during && t.hits.length === n && label, '下載途中改選流暢就停', `${a.state} 已完成 ${a.done}，${(during / 1e6).toFixed(1)} MB 時停下`);
+    await speed(-1); await click(1); await click(0); await click(1); await t.settle(); const h = await t.hd(), sky = t.hits.filter(u => /sky-/.test(u)).length;
+    say(h.state === 'ready' && h.done.length === 4 && !h.failed.length && h.bytes === h.total && sky === 4 && !t.errs.length, '切回後從沒完成的那批接著下載', `${h.done} 天空只抓${sky}次 ${h.bytes}/${h.total} ${t.errs}`);
+    const on = await textures(); await click(0); const off = await textures(); await click(1); const back = await textures(); say(off < on && back === on, '流暢會釋放後製緩衝', `貼圖數 ${on}→${off}→${back}`); await t.c.close();
+  },
 ];
 const pick = process.argv[4]?.split(',').map(Number);
 for (const [i, t] of tests.entries()) if (!pick || pick.includes(i)) await t().catch(e => say(false, '第 ' + i + ' 項', e.message.split('\n')[0]));

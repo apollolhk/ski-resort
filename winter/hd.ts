@@ -3,7 +3,7 @@ import * as T from 'three'
 import {unpack} from './pack'
 import {KTX2Loader} from 'three/examples/jsm/loaders/KTX2Loader.js'
 import {files,meshes,readPackSlowly,$} from './data'
-import {U,renderer,scene,camera,env,sharperShadows,surfaceHD,skyHD} from './render'
+import {U,renderer,scene,camera,env,sharperShadows,surfaceHD,skyHD,reflections} from './render'
 import {applyGround,applyForest,quality as terrainQuality} from './terrain'
 import {invalidateShade} from './vista'
 import skyDay from './hd/sky-day.jpg?url'
@@ -32,11 +32,16 @@ export function eligible(){
  const save=(navigator as any).connection?.saveData
  return !phone()&&!lowMemory()&&!save&&renderer.capabilities.maxTextureSize>=8192&&!location.hash.includes('basic')
 }
+/** 目前這一批的下載開關；改選「流暢」或同批有檔案失敗時整批停下。 */
+let stop=new AbortController()
+// 有些主機找不到檔案時會回傳一般網頁（狀態碼仍是 200），所以要看檔頭
+const heads:[RegExp,number[]][]=[[/\.jpg/,[255,216,255]],[/\.zip/,[80,75,3,4]],[/\.ktx2/,[171,75,84,88]]]
 async function grab(url:string){
- const r=await fetch(url);if(!r.ok||!r.body)throw new Error('HTTP '+r.status+' '+url)
+ const {signal}=stop,r=await fetch(url,{signal});if(!r.ok||!r.body)throw new Error('HTTP '+r.status+' '+url)
  const reader=r.body.getReader(),parts:Uint8Array[]=[];let n=0
- for(;;){const {done,value}=await reader.read();if(done)break;parts.push(value);n+=value.length;hd.bytes+=value.length;progress()}
+ for(;;){const {done,value}=await reader.read();if(done)break;signal.throwIfAborted();parts.push(value);n+=value.length;hd.bytes+=value.length;progress()}
  const all=new Uint8Array(n);let o=0;for(const p of parts){all.set(p,o);o+=p.length}
+ const head=heads.find(h=>h[0].test(url))?.[1];if(head?.some((v,i)=>all[i]!==v))throw new Error('內容不是預期的素材檔 '+url)
  return all
 }
 function progress(){
@@ -44,11 +49,13 @@ function progress(){
  const p=Math.min(99,Math.floor(hd.bytes/hd.total*100))
  el.hidden=hd.state!=='loading';if(!el.hidden)$('hdText').textContent='高畫質載入中 '+p+'%'
 }
-const ktx=new KTX2Loader()
+let ktx:KTX2Loader
+/** 背景解碼沒有回應時放棄這一批，後面幾批才接得下去。 */
+const within=<V>(job:Promise<V>,seconds=60)=>new Promise<V>((done,fail)=>{const t=setTimeout(()=>fail(new Error('解碼逾時')),seconds*1000);job.then(done,fail).finally(()=>clearTimeout(t))})
 async function compressed(url:string,repeat=false,srgb=false){
  const data=await grab(url),blob=URL.createObjectURL(new Blob([data]))
  try{
-  const t=await ktx.loadAsync(blob);t.wrapS=t.wrapT=repeat?T.RepeatWrapping:T.ClampToEdgeWrapping;t.colorSpace=srgb?T.SRGBColorSpace:T.NoColorSpace
+  const t=await within(ktx.loadAsync(blob));t.wrapS=t.wrapT=repeat?T.RepeatWrapping:T.ClampToEdgeWrapping;t.colorSpace=srgb?T.SRGBColorSpace:T.NoColorSpace
   t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=repeat?6:4;t.needsUpdate=true;return t
  }finally{URL.revokeObjectURL(blob)}
 }
@@ -59,11 +66,11 @@ async function picture(url:string,{mips=true,wrapX=false}={}){
 }
 /** 解壓與還原放到背景執行緒；瀏覽器不支援時直接在頁面做。 */
 function geometry(zip:Uint8Array){
- return new Promise<Uint8Array<ArrayBuffer>>(done=>{
-  const plain=()=>done(unpack(zip) as Uint8Array<ArrayBuffer>)
+ return new Promise<Uint8Array<ArrayBuffer>>((done,fail)=>{
+  const plain=()=>{try{done(unpack(zip) as Uint8Array<ArrayBuffer>)}catch(e){fail(e)}}
   try{
    const w=new Worker(new URL('./pack-worker.ts',import.meta.url),{type:'module'})
-   w.onmessage=e=>{w.terminate();done(e.data)};w.onerror=()=>{w.terminate();plain()};w.postMessage(zip)
+   w.onmessage=e=>{w.terminate();done(e.data)};w.onerror=e=>{e.preventDefault();w.terminate();plain()};w.postMessage(zip)
   }catch{plain()}
  })
 }
@@ -105,16 +112,30 @@ async function buildings(){
   const lo=m.geometry,hi=swap.get(lo)!;m.geometry=hi
   if(range[m.name]&&!(m as any).isInstancedMesh)far.push({m,lo,hi,d:range[m.name]})
  })
- U.uTwin.value=twin;U.uLobby.value=hall;surfaceHD()
+ // 換下來的光影貼圖與模型不再使用；遠處還要用的輕量模型留著
+ U.uTwin.value.dispose();U.uLobby.value.dispose();U.uTwin.value=twin;U.uLobby.value=hall;surfaceHD()
+ const kept=new Set(far.map(f=>f.lo));for(const g of swap.keys())if(!kept.has(g))g.dispose()
 }
+const jobs={skies,ground,forest,buildings}
 export async function loadHD(){
- if(hd.state!=='idle')return
+ if(hd.state!=='idle'&&hd.state!=='skipped')return
  if(!eligible()||env.quality===0){hd.state='skipped';return}
- hd.state='loading';progress();ktx.detectSupport(renderer);ktx.setWorkerLimit(2)
- for(const [name,job] of Object.entries({skies,ground,forest,buildings})){
-  try{await job();hd.done.push(name)}catch(e){console.warn('高畫質素材未載入：'+name,e);hd.failed.push(name)}
-  await breathe()
+ hd.state='loading';progress();ktx=new KTX2Loader();ktx.detectSupport(renderer);ktx.setWorkerLimit(2)
+ const left=Object.entries(jobs).filter(([k])=>!hd.done.includes(k)&&!hd.failed.includes(k))
+ while(left.length){
+  if(env.quality===0){ktx.dispose();hd.state='skipped';progress();return}
+  const [name,job]=left[0],before=hd.bytes;stop=new AbortController();const mine=stop
+  try{await job();hd.done.push(name)}
+  catch(e){
+   hd.bytes=before;if(mine.signal.aborted)continue
+   mine.abort();console.warn('高畫質素材未載入：'+name,e);hd.failed.push(name)
+  }
+  left.shift();await breathe()
  }
  ktx.dispose();sharperShadows();terrainQuality();invalidateShade()
  hd.state=hd.done.length?'ready':'failed';progress();document.body.dataset.hd=hd.failed.length?'partial':hd.state
 }
+/** 改選「流暢」就停止下載；選回較高畫質時從還沒完成的那一批接著抓。 */
+export function followQuality(){if(env.quality===0)stop.abort();else if(hd.state==='skipped')loadHD()}
+/** 顯示卡重置後，裝備的反射圖要重新產生。 */
+export function restoreHD(){if(hd.done.includes('skies'))reflections(true)}

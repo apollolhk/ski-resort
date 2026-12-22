@@ -296,22 +296,25 @@ export function quality(){
  nearRange.value=env.quality===2?24:17;U.uTracks.value=env.quality===2?5:3
  for(const [k,n] of [['uGroom',8],['uWild',6]] as const){const t=U[k]?.value,a=env.quality===2?n:n/2;if(t&&t.anisotropy!==a){t.anisotropy=a;t.needsUpdate=true}}
 }
+const nearAt=v3(1e9),spot=v3();let nearWas=0
 function forestUpdateHD(eye){
- for(const o of hdNear)o.count=0
  const far=min(3400,2300+env.quality*550)/(1+env.haze*2.9),lod=env.quality===2?1.:.8,R=nearRange.value+1,reach=U.uLocalReach.value
+ // 近樹在邊緣 1 公尺內還看不見，所以鏡頭移動超過 0.8 公尺才需要重排
+ const moved=nearWas!==R||nearAt.distanceToSquared(eye)>.64
+ if(moved){nearAt.copy(eye);nearWas=R;for(const o of hdNear)o.count=0}
  for(const c of trees){
   const d=c.ball.center.distanceTo(eye),seen=d<far&&hull.intersectsSphere(c.ball)
   const cast=!env.indoors&&env.night<.9&&c.ball.center.distanceTo(U.uLocalPosition.value)<145+reach
   c.mesh.visible=seen||cast;c.mesh.castShadow=cast
   if(seen||cast){const f=d<900?1:d<1500?.9:d<2100?.78:.64;c.mesh.geometry.instanceCount=Math.ceil(c.p.length*(d>420?f*lod:1))}
-  if(d<146+R)for(const [x,z,h,kind,rot] of c.p){
+  if(moved&&d<146+R)for(const [x,z,h,kind,rot] of c.p){
    if((x-eye.x)**2+(z-eye.z)**2>R*R)continue
    const o=hdNear[rowOf(kind,h)];if(o.count>=o.instanceMatrix.count)continue
-   const s=h*1.076/13;o.setMatrixAt(o.count++,matrix(v3(x,height(x,z)-h*.0537,z),rot,s,s,s))
+   const s=h*1.076/13;o.setMatrixAt(o.count++,matrix(spot.set(x,height(x,z)-h*.0537,z),rot,s,s,s))
   }
  }
  for(const o of close){o.count=0;o.visible=false}
- for(const o of hdNear)finishBatch(o)
+ for(const o of hdNear)if(moved)finishBatch(o);else o.visible=o.count>0
 }
 export function forestUpdate(){
  let eye=camera.position

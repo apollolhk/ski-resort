@@ -68,13 +68,14 @@ let sky,flakes,windPos,glints
 /** 會反射周遭的裝備材質，值是材質原本的反射強度。 */
 export const gear=new Map<any,number>()
 /** 讓雪鏡、安全帽、雪板和金屬件反射天空與雪地。 */
-function surroundings(){
+let mirror:{texture:T.Texture,dispose():void}|undefined
+export function reflections(lost=false){
  const small=new T.Scene(),ball=new T.Mesh(new T.SphereGeometry(10,32,16),new T.ShaderMaterial({side:T.BackSide,vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 d;void main(){vec3 n=normalize(d);
   vec3 c=mix(vec3(.62,.76,.95),vec3(.13,.29,.60),smoothstep(0.,.75,n.y));float ridge=.16+.06*sin(atan(n.x,n.z)*5.)+.03*sin(atan(n.x,n.z)*13.);
   c=mix(vec3(.42,.52,.68),c,smoothstep(ridge-.02,ridge+.02,n.y));c=mix(vec3(.72,.80,.93),c,smoothstep(-.03,.04,n.y));gl_FragColor=vec4(c,1.);}`}))
- small.add(ball);const maker=new T.PMREMGenerator(renderer);const map=maker.fromScene(small,.02).texture;for(const m of gear.keys()){m.envMap=map;m.needsUpdate=true}maker.dispose();ball.geometry.dispose();ball.material.dispose()
+ small.add(ball);const maker=new T.PMREMGenerator(renderer);if(!lost)mirror?.dispose();mirror=maker.fromScene(small,.02);for(const m of gear.keys()){m.envMap=mirror.texture;m.needsUpdate=true}maker.dispose();ball.geometry.dispose();ball.material.dispose()
 }
-export function skyHD(){surroundings();sky.material=new T.ShaderMaterial({uniforms:U,depthWrite:false,side:T.BackSide,vertexShader:sky.material.vertexShader,fragmentShader:skycodeHD})}
+export function skyHD(){const old=sky.material;reflections();sky.material=new T.ShaderMaterial({uniforms:U,depthWrite:false,side:T.BackSide,vertexShader:sky.material.vertexShader,fragmentShader:skycodeHD});old.dispose()}
 /** 高畫質模式的近景陰影圖加倍。 */
 export let sharp=false
 export function sharperShadows(on=true){

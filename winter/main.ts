@@ -6,8 +6,8 @@ import {skier,animateBody,follow,shine} from './skier'
 import {overhead,shade,invalidateShade} from './vista'
 import {setupUI,updateHUD} from './ui'
 import * as sim from './sim'
-import {present} from './post'
-import {hd,loadHD,detail} from './hd'
+import {present,forgetPost} from './post'
+import {hd,loadHD,detail,restoreHD} from './hd'
 import {S,step,home,where,updateNear,clearInput} from './sim'
 let last=0,acc=0,animateTime=0,lastHud=-1,fps=0,n=0,begin=0,slow=0,fast=0
 function draw(dt=1/60,force=true){
@@ -49,7 +49,7 @@ async function main(){
    $('load').hidden=false;$('loadText').textContent='正在恢復 3D 畫面'
  })
  view.addEventListener('webglcontextrestored',()=>{
-   S.freeze=false;S.instant=true;env.perf=.78;invalidateShade();resize()
+   S.freeze=false;S.instant=true;env.perf=.78;invalidateShade();forgetPost();restoreHD();resize()
    $('load').hidden=true
  })
  if(location.hash.includes('qa'))(window as any).dbg={...sim,draw,updateHUD,hazards,env,camera,scene,renderer,paths,height,runs,ids,codes,cables,local,toWorld,nearestDoor,ha,resize,hd}
