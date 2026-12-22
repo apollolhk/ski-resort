@@ -13,6 +13,7 @@ if (['classic', 'naeba'].includes(new URLSearchParams(location.search).get('reso
 </head>
 <body>
 <svg aria-hidden="true" width="0" height="0" style="position:absolute"><symbol id="peak" viewBox="0 0 68 43"><path fill="currentColor" d="M0 39.2 18.5 10l6.1 9.2L36.3 0l12.1 19.7 5.3-7.9L68 36.3l-15.3-14-5.4 7-11-18.2-7.6 12.1 7.1-4.1 10.7 17.1-12.8-7.8-13.2 7.2 5-8.8-6.9-7.3-5.7 10.9 6.2-3.5-4.3 7.8L0 39.2Z"/><path fill="currentColor" d="M1.2 42.7c16.4-7.8 40.5-10.9 65.1-3.3-26.9-2.2-46.8-1-65.1 3.3Z"/></symbol></svg>
+<div id="hd" role="status" hidden><i></i><span id="hdText"></span></div>
 <div id="load" role="status"><svg><use href="#peak"/></svg><b>NAEBA <em>360</em></b><div id="loadText">正在準備苗場的冬日雪景</div><div class="loadingline"></div></div>
 <canvas id="view" aria-label="苗場滑雪場 3D 模擬。拖曳環視，W 起步，A、D 轉彎，B 煞停。" tabindex="0"></canvas>
 <div id="hud" hidden>

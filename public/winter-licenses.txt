@@ -137,3 +137,24 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+高畫質素材包 / High-detail pack (winter/hd)
+
+Basis Universal transcoder (basis_transcoder.js / .wasm, via three.js)
+https://github.com/BinomialLLC/basis_universal
+Licensed under the Apache License, Version 2.0
+https://www.apache.org/licenses/LICENSE-2.0.txt
+
+Poly Haven assets, CC0 (https://polyhaven.com/license), modified for this project
+- Snow surface: Snow 02 by Rob Tuytel - https://polyhaven.com/a/snow_02
+- Rock surface: Cliff Side by James Ray Cock, Dario Barresi, Jenelle van Heerden - https://polyhaven.com/a/cliff_side
+- Conifers: Fir Tree 01 and Fir Sapling Medium by Rob Tuytel, Rico Cilliers
+  https://polyhaven.com/a/fir_tree_01  https://polyhaven.com/a/fir_sapling_medium
+- Day sky: Kloofendal 48d Partly Cloudy (Pure Sky) by Greg Zaal, Jarod Guest - https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+- Overcast sky: Kloofendal Overcast (Pure Sky) by Greg Zaal - https://polyhaven.com/a/kloofendal_overcast_puresky
+- Dusk sky: Qwantani Sunset (Pure Sky) by Greg Zaal, Jarod Guest - https://polyhaven.com/a/qwantani_sunset_puresky
+- Night sky: Qwantani Night (Pure Sky) by Greg Zaal, Jarod Guest - https://polyhaven.com/a/qwantani_night_puresky
+
+Terrain shading
+出典：国土地理院（地理院タイル：標高タイル DEM1A・DEM5A ほか、写真）を加工して作成
+https://maps.gsi.go.jp/development/ichiran.html

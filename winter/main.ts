@@ -6,6 +6,8 @@ import {skier,animateBody,follow,shine} from './skier'
 import {overhead,shade,invalidateShade} from './vista'
 import {setupUI,updateHUD} from './ui'
 import * as sim from './sim'
+import {present} from './post'
+import {hd,loadHD,detail} from './hd'
 import {S,step,home,where,updateNear,clearInput} from './sim'
 let last=0,acc=0,animateTime=0,lastHud=-1,fps=0,n=0,begin=0,slow=0,fast=0
 function draw(dt=1/60,force=true){
@@ -14,8 +16,8 @@ function draw(dt=1/60,force=true){
  if(force||now-animateTime>27)animateTime=now
  const p=follow(dt)
  lighting(dt,p,S.view===3?'bird':S.indoor?'hotel':S.ride?'cabin':'ski')
- shade();forestUpdate();surroundings(S,dt);shine(S.paused||S.modal?0:dt)
- renderer.render(scene,camera)
+ shade();forestUpdate();surroundings(S,dt);detail();shine(S.paused||S.modal?0:dt)
+ present()
  if(force||now-lastHud>72){lastHud=now;updateHUD(now,force)}
 }
 function frame(now){
@@ -50,8 +52,9 @@ async function main(){
    S.freeze=false;S.instant=true;env.perf=.78;invalidateShade();resize()
    $('load').hidden=true
  })
- if(location.hash.includes('qa'))(window as any).dbg={...sim,draw,updateHUD,hazards,env,camera,scene,renderer,paths,height,runs,ids,codes,cables,local,toWorld,nearestDoor,ha,resize}
+ if(location.hash.includes('qa'))(window as any).dbg={...sim,draw,updateHUD,hazards,env,camera,scene,renderer,paths,height,runs,ids,codes,cables,local,toWorld,nearestDoor,ha,resize,hd}
  last=performance.now();begin=last;requestAnimationFrame(frame)
  $('load').hidden=true;document.body.dataset.ready='1'
+ loadHD()
 }
 main()

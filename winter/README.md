@@ -46,6 +46,20 @@
 
 用 Blender 5.3.1 的 bpy 建模，Cycles 預先渲染室內光照與樹形。網頁使用 Three.js、fflate 和 Barlow Condensed，沿用先前滑雪模擬器的雙板物理、關節姿態、足壓與裝備模型。天空使用 Poly Haven 的 [Kloofendal](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) 和 [Qwantani](https://polyhaven.com/a/qwantani_sunset_puresky)，雪面取自 [Snow 02](https://polyhaven.com/a/snow_02)，均為 CC0。[第三方授權](../public/winter-licenses.txt)。
 
+## 高畫質素材包
+
+頁面先用原本約 20 MB 的基本包開始，能滑之後才在背景下載 `winter/hd/`（約 73 MB），右上角顯示進度，依天空、雪地與遠山、樹林、建物的順序換上。任一批下載失敗就保留基本畫面。手機、省流量模式、記憶體不到 4 GB、顯示卡貼圖上限不到 8192，以及畫質選「流暢」時不下載；網址加 `#basic` 可以強制只用基本畫面。
+
+| 檔案 | 內容 | 製作 |
+| --- | --- | --- |
+| `ground-*.jpg` | 1 m 與 5 m 光達地形的法線、遮蔽與植被 | `scripts/hd/terrain.py` |
+| `snow-*.ktx2`、`rock.ktx2` | 壓雪紋、自然雪面、岩壁 | `scripts/hd/surfaces.py` |
+| `sky-*.jpg` | 晴天、黃昏、陰天、星空的 8K 上半球 | `scripts/hd/surfaces.py` |
+| `tree-*`、`twig.ktx2` | 7 種積雪樹的 8 方位圖集與近景網格 | `scripts/hd/trees_hd.py` |
+| `models.zip`、`light-*.jpg` | 飯店、纜車、人物模型與室內光影 | `scripts/hd/model/build.py`、`irradiance.py` |
+
+原始素材與母檔放在 `$HD_WORK`（預設 `~/AgentWork/滑雪遊戲/naeba-hd`），不進版本控制。重做後執行 `bash scripts/hd/encode.sh all` 壓縮並放進 `winter/hd/`；網格由 `scripts/hd/squeeze.py` 無損重排，載入時由 `winter/pack.ts` 還原。Cloudflare Pages 單檔上限為 25 MiB，新增素材時要留意。`node scripts/hd/shots.mjs <輸出資料夾>` 會拍 10 個固定機位並量測每秒張數。
+
 ## 開發
 
 首頁由根目錄的 `index.html` 載入 `winter/main.ts`。兩種模式共用 `src/` 的雙板物理、姿態、人物、雪具與足壓圖。`resort.zip` 是從 Naeba360-Winter.html 取出的原始資源包，包含地形、模型、路網和貼圖，無須連回旅行專案。修改資源時保留 ZIP 根目錄下的檔名與二進位格式。

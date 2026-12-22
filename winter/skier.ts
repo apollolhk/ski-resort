@@ -3,7 +3,7 @@ import {createFigure} from '../src/render/figure'
 import {createSki,createBoot} from '../src/render/ski-model'
 import {poseFromPhysics} from '../src/biomech/solver'
 import {height,ground,slope,v3,rnd,dist,PI,min,max,abs,sin,cos,rad,smooth,mix,clamp,wrap,local,ha,room,nearestDoor} from './data'
-import {scene,camera,renderer,env,U} from './render'
+import {scene,camera,renderer,env,U,gear} from './render'
 import {S,where,events,speed} from './sim'
 const body=new T.Group(),boots={},skis={},legs=['left','right'] as const
 let fig,contact,streaks,spray,sideA=0,tiltA=0,angleA=0,roll=0,instant=0,camY=0
@@ -35,10 +35,20 @@ export function skier(){
    o.castShadow=true;o.receiveShadow=true
    const m=o.material
    if(warmed.has(m)||!(m.isMeshStandardMaterial||m.isMeshPhongMaterial||m.isMeshLambertMaterial))return
-   warmed.add(m)
-   m.customProgramCacheKey=()=>'lit-suit'
+   warmed.add(m);if(m.isMeshStandardMaterial)gear.set(m,m.envMapIntensity??1)
+   // 布料（粗糙、非金屬）加上織紋與細皺褶
+   const cloth=m.isMeshStandardMaterial&&m.roughness>=.66&&!m.metalness
+   m.customProgramCacheKey=()=>'lit-suit'+(cloth?'-cloth':'')
    m.onBeforeCompile=s=>{
-     s.uniforms.uNight=U.uNight
+     s.uniforms.uNight=U.uNight;s.uniforms.uNoise=U.uNoise
+     if(cloth){
+       s.vertexShader='varying vec3 vCloth;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvCloth=position;')
+       s.fragmentShader='uniform sampler2D uNoise;varying vec3 vCloth;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+       vec2 cq=vec2(atan(vCloth.x,vCloth.z)*.16+vCloth.x*.3,vCloth.y);float cd=length(vViewPosition);
+       float weave=sin(cq.x*2600.)*sin(cq.y*2600.)*(1.-smoothstep(.8,2.4,cd));
+       float crease=texture2D(uNoise,cq*vec2(.055,.13)).r*.6+texture2D(uNoise,cq*vec2(.17,.31)+.4).g*.4;
+       diffuseColor.rgb*=1.+.07*weave+.26*(crease-.5);`)
+     }
      s.fragmentShader='uniform float uNight;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
        float outer=.45+.55*max(dot(normal,normalize(vec3(.35,.68,.72))),0.);
        float rim=pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),3.);

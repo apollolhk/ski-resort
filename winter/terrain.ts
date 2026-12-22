@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {files,grids,height,ground,slope,clamp,rng,rnd,PI,round,floor,min,max,abs,sin,cos,hypot,smooth,dist,v3,textures,valley,meshes,paths,runs,ids,ungroomed,C} from './data'
-import {env,scene,camera,sun,patched,surface,object,batch,finishBatch,matrix,U} from './render'
+import {groundHD} from './ground-hd'
+import {forestMaterial,forestShadow,nearTrees,nearRange,rowOf} from './forest-hd'
+import {renderer,env,scene,camera,sun,patched,surface,object,batch,finishBatch,matrix,U} from './render'
 const rockFS=`
  vec3 realN=normalize(inverseTransformDirection(normalize(vNormal),viewMatrix));float steep=clamp(1.-realN.y,0.,1.);
  vec2 ridge=wp+vec2(13.,11.)*noise2(wp*.009);
@@ -115,6 +117,7 @@ const snowEnd=`
  outgoingLight+=vec3(.027,.042,.072)*openSnow*(1.-uNight)*(.7+.3*drift);
 `
 const terrainTiles=[]
+let mogulPatch,plainNear,plainFar
 function pisteMap(){
  const c=document.createElement('canvas'),g=c.getContext('2d')
  c.width=1800;c.height=1320
@@ -142,7 +145,7 @@ function bumpPatch(mat,parent){
  }
  const g=new T.BufferGeometry()
  g.setAttribute('position',new T.Float32BufferAttribute(verts,3));g.setAttribute('normal',new T.Float32BufferAttribute(norm,3));g.setIndex(idx);g.computeBoundingSphere()
- const mgl=new T.Mesh(g,mat);mgl.name='F3 · mogul snow layer';mgl.receiveShadow=true;parent.add(mgl)
+ const mgl=new T.Mesh(g,mat);mgl.name='F3 · mogul snow layer';mgl.receiveShadow=true;parent.add(mgl);mogulPatch=mgl
 }
 export function land(){
  U.uPiste={value:pisteMap()}
@@ -151,6 +154,7 @@ export function land(){
    outgoingLight*=vec3(.97,.995,1.04);
    outgoingLight+=vec3(.021,.038,.066)*(1.-uNight)*smoothstep(500.,1400.,dEye)*(.42+patchwork);
  `)
+ plainNear=nearMat;plainFar=farMat
  const terrain=new T.Group();terrain.name='GSI · 3 resolutions';scene.add(terrain)
  for(let layer=0;layer<3;layer++){
   const g=grids[layer],inner=grids[layer-1],{x,z,d,n,m,h}=g,tile=[100,80,80][layer]
@@ -181,7 +185,7 @@ export function land(){
  bumpPatch(nearMat,terrain);addWoods()
 }
 const trees=[],buckets=new Map(),close=[],treeBoxes=[],hull=new T.Frustum(),mat4=new T.Matrix4()
-let barkTexture,forestMat
+let forestMat,plainForest,hdForest,hdNear,hdShadow,groundReady=false
 function addWoods(){
  const positions=new Int16Array(files['trees.bin'].buffer)
  const wild=rng(91)
@@ -258,6 +262,7 @@ function addWoods(){
     gl_FragColor=vec4(mix(col,uFog,fog),a);
   }`
  })
+ plainForest=forestMat
  const plane=new T.PlaneGeometry(1,1)
  for(const cell of buckets.values()){
   const g=new T.InstancedBufferGeometry()
@@ -274,14 +279,50 @@ function addWoods(){
   trees.push(cell)
  }
 }
+/** 高畫質地面：先編譯好再換上。 */
+export async function applyGround(){
+ const m=groundHD(),probe=new T.Scene();probe.fog=scene.fog
+ for(const x of [m.near,m.far]){const o=new T.Mesh(mogulPatch.geometry,x);o.receiveShadow=true;probe.add(o)}
+ await renderer.compileAsync(probe,camera,scene);groundReady=true;quality()
+}
+export async function applyForest(){
+ hdForest=forestMaterial();hdShadow=forestShadow();hdNear=nearTrees();quality()
+}
+/** 依目前畫質切換基本版與高畫質材質。 */
+export function quality(){
+ const on=env.quality>0
+ if(groundReady){const m=groundHD();for(const t of terrainTiles)t.mesh.material=on?(t.layer===0?m.near:m.far):t.layer===0?plainNear:plainFar;mogulPatch.material=on?m.near:plainNear}
+ if(hdForest){forestMat=on?hdForest:plainForest;for(const c of trees){c.mesh.material=forestMat;c.mesh.customDepthMaterial=hdShadow}}
+ nearRange.value=env.quality===2?24:17;U.uTracks.value=env.quality===2?5:3
+ for(const [k,n] of [['uGroom',8],['uWild',6]] as const){const t=U[k]?.value,a=env.quality===2?n:n/2;if(t&&t.anisotropy!==a){t.anisotropy=a;t.needsUpdate=true}}
+}
+function forestUpdateHD(eye){
+ for(const o of hdNear)o.count=0
+ const far=min(3400,2300+env.quality*550)/(1+env.haze*2.9),lod=env.quality===2?1.:.8,R=nearRange.value+1,reach=U.uLocalReach.value
+ for(const c of trees){
+  const d=c.ball.center.distanceTo(eye),seen=d<far&&hull.intersectsSphere(c.ball)
+  const cast=!env.indoors&&env.night<.9&&c.ball.center.distanceTo(U.uLocalPosition.value)<145+reach
+  c.mesh.visible=seen||cast;c.mesh.castShadow=cast
+  if(seen||cast){const f=d<900?1:d<1500?.9:d<2100?.78:.64;c.mesh.geometry.instanceCount=Math.ceil(c.p.length*(d>420?f*lod:1))}
+  if(d<146+R)for(const [x,z,h,kind,rot] of c.p){
+   if((x-eye.x)**2+(z-eye.z)**2>R*R)continue
+   const o=hdNear[rowOf(kind,h)];if(o.count>=o.instanceMatrix.count)continue
+   const s=h*1.076/13;o.setMatrixAt(o.count++,matrix(v3(x,height(x,z)-h*.0537,z),rot,s,s,s))
+  }
+ }
+ for(const o of close){o.count=0;o.visible=false}
+ for(const o of hdNear)finishBatch(o)
+}
 export function forestUpdate(){
  let eye=camera.position
  hull.setFromProjectionMatrix(mat4.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+ if(hdForest&&env.quality>0){forestUpdateHD(eye);finishForest(eye);return}
+ if(hdNear)for(const o of hdNear)o.visible=false
  for(let t of close)t.count=0
  for(let c of trees){
   let d=c.ball.center.distanceTo(eye)
   const near=d<183,visible=(d<min(2900,1900+env.quality*445)/(1+env.haze*2.9))&&hull.intersectsSphere(c.ball)
-  c.mesh.visible=visible
+  c.mesh.visible=visible;c.mesh.castShadow=false
   if(visible){
    const f=d<550?1:d<930?.854:d<1400?.75:d<1810?.612:.452
    c.mesh.geometry.instanceCount=Math.ceil(c.p.length*(env.quality===0&&d>380?f*.62:f))
@@ -294,6 +335,9 @@ export function forestUpdate(){
   }
  }
  for(let o of close)finishBatch(o)
+ finishForest(eye)
+}
+function finishForest(eye){
  forestMat.uniforms.fogRate.value=scene.fog.density
  for(let t of terrainTiles)t.mesh.visible=t.center.distanceTo(eye)-t.r<2.5/scene.fog.density
 }

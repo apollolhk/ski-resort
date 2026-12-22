@@ -106,9 +106,18 @@ export const cables=Object.fromEntries(codes.map(k=>{
  return [k,{...l,at,len,p,s,angle,offset,cab,kind:cab?k:l.seats===2?'pair':k==='F'?'hood':'quad'}]
 }))
 export const nearest=(p)=>{let d=Infinity,found;for(let st of stations){let v=dist(p,st.p);if(v<d){d=v;found=st}}return {...found,d}}
-export const meshes={}
-export function readBlender(){
- const raw=files['blender.bin'],b=raw.buffer,off=raw.byteOffset
+export const meshes:Record<string,T.BufferGeometry>={}
+export function readBlender(){Object.assign(meshes,readPack(files['blender.bin']))}
+export function readPack(raw:Uint8Array){const out:Record<string,T.BufferGeometry>={};for(const [k,g] of eachMesh(raw))out[k]=g;return out}
+/** 同上，但每做一小段就讓畫面先更新。 */
+export async function readPackSlowly(raw:Uint8Array,breathe:()=>Promise<void>){
+ const out:Record<string,T.BufferGeometry>={};let t=performance.now()
+ for(const [k,g] of eachMesh(raw)){out[k]=g;if(performance.now()-t>5){await breathe();t=performance.now()}}
+ return out
+}
+function* eachMesh(raw:Uint8Array):Generator<[string,T.BufferGeometry]>{
+ if(raw.byteOffset%4)raw=raw.slice()
+ const b=raw.buffer,off=raw.byteOffset
  const size=new DataView(b,off).getUint32(0,true),meta=JSON.parse(dec.decode(raw.subarray(4,4+size)))
  const linear=Array.from({length:256},(_,n)=>new T.Color((n<<16)|(n<<8)|n).r)
  for(const [name,[start,n,count,stride=20]] of Object.entries<number[]>(meta)){
@@ -122,6 +131,6 @@ export function readBlender(){
   for(const [key,a] of Object.entries({position:xyz,normal,color:col,surface:type}))geo.setAttribute(key,new T.BufferAttribute(a,key==='surface'?1:3,key==='normal'))
   if(uv)geo.setAttribute('bake',new T.BufferAttribute(uv,2,true))
   geo.setIndex(new T.BufferAttribute(new Uint32Array(b,i0+n*stride,count),1))
-  geo.computeBoundingSphere();geo.name=name;meshes[name]=geo
+  geo.computeBoundingSphere();geo.name=name;yield [name,geo]
  }
 }

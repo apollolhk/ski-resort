@@ -2,7 +2,7 @@ import * as T from 'three'
 import {interior} from './interior'
 import {v3,C,dist,hypot,height,ground,slope,meshes,rng,paths,clamp,abs,sin,cos,PI,pow,max,min,floor,mix,round,ha,oy,hotelXYZ,doors,room,nearestDoor,local,runs,lifts,cables,codes,ids,color,lampList,valley,rad,smooth,stations,wrap} from './data'
 import {env,scene,camera,surface,object,batch,finishBatch,matrix,patched,U} from './render'
-const materials=new Map(),sprites=[],rect=new T.PlaneGeometry(),boxGeo=new T.BoxGeometry(),rodGeo=new T.CylinderGeometry(1,1,1,7),up=v3(0,1,0)
+const materials=new Map(),sprites=[],rect=new T.PlaneGeometry(),boxGeo=new T.BoxGeometry(),rodGeo=new T.CylinderGeometry(1,1,1,12),up=v3(0,1,0)
 const rand=rng(3417),parts=[],towers=[],stations3=[],labels=[],lod=[],movable:Record<string,T.Object3D>={},chairs:Record<string,T.InstancedMesh[]>={},fleet=[],people=[],hinges=[],elevators=[],personnel=[],lamps=[],occluders=[]
 const visibleSet=new T.Frustum(),projView=new T.Matrix4(),unitBounds=new T.Sphere()
 function inFrame(center,radius){
